@@ -1,3 +1,4 @@
+
 package com.example.budgetbuddy.ui
 
 import android.content.Intent
@@ -49,7 +50,7 @@ class MainActivity : AppCompatActivity() {
 
     data class GroupUiModel(
         val group: SharedGroup,
-        val netBalance: Double // موجب = ليك فلوس، سالب = عليك فلوس، صفر = خالصين
+        val netBalance: Double
     )
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -59,7 +60,12 @@ class MainActivity : AppCompatActivity() {
 
         ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.main)) { v, insets ->
             val systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
-            v.setPadding(systemBars.left, systemBars.top, systemBars.right, systemBars.bottom)
+            v.setPadding(
+                systemBars.left,
+                systemBars.top,
+                systemBars.right,
+                systemBars.bottom
+            )
             insets
         }
 
@@ -78,29 +84,38 @@ class MainActivity : AppCompatActivity() {
         val btnCreateGroup = findViewById<Button>(R.id.btnCreateGroup)
         val btnJoinGroup = findViewById<Button>(R.id.btnJoinGroup)
         val btnSettleUp = findViewById<Button>(R.id.btnSettleUp)
+
         val navAddExpense = findViewById<LinearLayout>(R.id.navAddExpense)
         val navActivity = findViewById<LinearLayout>(R.id.navActivity)
 
+        // AI Floating Button
+        val fabAiAssistant = findViewById<TextView>(R.id.fabAiAssistant)
+
         setupHeaderInfo()
 
-        // التنقل لشاشة البروفايل عند الضغط على الصورة أو التحية
+        // Profile navigation
         tvProfileAvatar.setOnClickListener {
             startActivity(Intent(this, ProfileActivity::class.java))
         }
+
         tvGreeting.setOnClickListener {
             startActivity(Intent(this, ProfileActivity::class.java))
         }
 
-        // أزرار إنشاء جروب والانضمام بكود
-        btnCreateGroup.setOnClickListener { showCreateGroupDialog() }
-        btnJoinGroup.setOnClickListener { showJoinGroupDialog() }
+        // Group buttons
+        btnCreateGroup.setOnClickListener {
+            showCreateGroupDialog()
+        }
 
-        // زرار Settle Up يفتح سجل المصاريف والتسويات
+        btnJoinGroup.setOnClickListener {
+            showJoinGroupDialog()
+        }
+
         btnSettleUp.setOnClickListener {
             startActivity(Intent(this, AllExpensesActivity::class.java))
         }
 
-        // شريط التنقل السفلي
+        // Bottom navigation
         navAddExpense.setOnClickListener {
             startActivity(Intent(this, AddEditExpenseActivity::class.java))
         }
@@ -109,14 +124,22 @@ class MainActivity : AppCompatActivity() {
             startActivity(Intent(this, AllExpensesActivity::class.java))
         }
 
-        // فتح تفاصيل الجروب عند الضغط على أي صف
+        // AI Assistant Floating Button
+        fabAiAssistant.setOnClickListener {
+            startActivity(Intent(this, AiAssistantActivity::class.java))
+        }
+
+        // Group details
         lvGroups.setOnItemClickListener { _, _, position, _ ->
+
             val selected = groupDisplayList[position].group
+
             val intent = Intent(this, GroupDetailsActivity::class.java).apply {
                 putExtra("GROUP_ID", selected.id)
                 putExtra("GROUP_CODE", selected.groupCode)
                 putExtra("GROUP_NAME", selected.groupName)
             }
+
             startActivity(intent)
         }
     }
@@ -128,16 +151,21 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupHeaderInfo() {
+
         val userName = prefs.getUserName().ifBlank { "Friend" }
         val firstName = userName.split(" ").firstOrNull() ?: userName
+
         tvGreeting.text = "Good Morning, $firstName"
         tvProfileAvatar.text = firstName.firstOrNull()?.uppercase() ?: "U"
 
         val formatter = SimpleDateFormat("MMMM d, yyyy", Locale.ENGLISH)
         tvCurrentDate.text = formatter.format(Date())
 
-        val ivProfileAvatar = findViewById<android.widget.ImageView>(R.id.ivProfileAvatar)
+        val ivProfileAvatar =
+            findViewById<android.widget.ImageView>(R.id.ivProfileAvatar)
+
         val photoUriStr = prefs.getProfileImage()
+
         if (photoUriStr.isNotEmpty()) {
             ivProfileAvatar.visibility = View.VISIBLE
             ivProfileAvatar.clipToOutline = true
@@ -147,13 +175,14 @@ class MainActivity : AppCompatActivity() {
             ivProfileAvatar.visibility = View.GONE
             tvProfileAvatar.visibility = View.VISIBLE
         }
-
     }
 
     private fun loadDashboardData() {
+
         val currentUserName = prefs.getUserName().trim()
 
         lifecycleScope.launch {
+
             val groups = repository.getAllGroups()
             val allExpenses = repository.getAllExpenses()
 
@@ -161,16 +190,30 @@ class MainActivity : AppCompatActivity() {
             var totalIOwe = 0.0
 
             val uiModels = groups.map { group ->
-                val groupExpenses = allExpenses.filter { it.groupId == group.id }
-                val net = calculateUserNetInGroup(currentUserName, groupExpenses)
 
-                if (net > 0.01) totalOwedToMe += net
-                else if (net < -0.01) totalIOwe += abs(net)
+                val groupExpenses = allExpenses.filter {
+                    it.groupId == group.id
+                }
 
-                GroupUiModel(group = group, netBalance = net)
+                val net = calculateUserNetInGroup(
+                    currentUserName,
+                    groupExpenses
+                )
+
+                if (net > 0.01) {
+                    totalOwedToMe += net
+                } else if (net < -0.01) {
+                    totalIOwe += abs(net)
+                }
+
+                GroupUiModel(
+                    group = group,
+                    netBalance = net
+                )
             }
 
             groupDisplayList = uiModels
+
             tvTotalOwed.text = "${totalOwedToMe.toInt()} EGP"
             tvTotalOwe.text = "${totalIOwe.toInt()} EGP"
 
@@ -185,38 +228,62 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun calculateUserNetInGroup(userName: String, expenses: List<ExpenseItem>): Double {
+    private fun calculateUserNetInGroup(
+        userName: String,
+        expenses: List<ExpenseItem>
+    ): Double {
+
         if (userName.isBlank()) return 0.0
+
         var net = 0.0
+
         for (expense in expenses) {
+
             val splitList = expense.getSplitList()
+
             if (splitList.isEmpty()) continue
+
             val share = expense.amount / splitList.size
 
-            val isPayer = expense.paidBy.equals(userName, ignoreCase = true)
-            val isInSplit = splitList.any { it.equals(userName, ignoreCase = true) }
+            val isPayer = expense.paidBy.equals(
+                userName,
+                ignoreCase = true
+            )
+
+            val isInSplit = splitList.any {
+                it.equals(userName, ignoreCase = true)
+            }
 
             if (isPayer) {
-                net += if (isInSplit) (expense.amount - share) else expense.amount
+                net += if (isInSplit) {
+                    expense.amount - share
+                } else {
+                    expense.amount
+                }
             } else if (isInSplit) {
                 net -= share
             }
         }
+
         return net
     }
 
     private fun showCreateGroupDialog() {
+
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(50, 30, 50, 10)
         }
 
         val currentUser = prefs.getUserName()
+
         val etGroupName = EditText(this).apply {
             hint = "Group Name (e.g., LA Trip)"
         }
+
         val etMembers = EditText(this).apply {
             hint = "Members separated by comma"
+
             if (currentUser.isNotBlank()) {
                 setText("$currentUser, ")
                 setSelection(text.length)
@@ -230,22 +297,40 @@ class MainActivity : AppCompatActivity() {
             .setTitle("Create New Group")
             .setView(layout)
             .setPositiveButton("Create") { _, _ ->
+
                 val name = etGroupName.text.toString().trim()
                 val membersRaw = etMembers.text.toString()
+
                 if (name.isEmpty()) {
-                    Toast.makeText(this, "Please enter a group name", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(
+                        this,
+                        "Please enter a group name",
+                        Toast.LENGTH_SHORT
+                    ).show()
                     return@setPositiveButton
                 }
-                val membersList = membersRaw.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+
+                val membersList = membersRaw
+                    .split(",")
+                    .map { it.trim() }
+                    .filter { it.isNotEmpty() }
 
                 lifecycleScope.launch {
-                    val createdGroup = repository.createGroupWithMembers(name, membersList)
-                    repository.linkGroupToUser(prefs.getUserId(), createdGroup.groupCode)
+
+                    val createdGroup =
+                        repository.createGroupWithMembers(name, membersList)
+
+                    repository.linkGroupToUser(
+                        prefs.getUserId(),
+                        createdGroup.groupCode
+                    )
+
                     Toast.makeText(
                         this@MainActivity,
                         "Created! Code: ${createdGroup.groupCode}",
                         Toast.LENGTH_LONG
                     ).show()
+
                     loadDashboardData()
                 }
             }
@@ -254,6 +339,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showJoinGroupDialog() {
+
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(50, 30, 50, 10)
@@ -263,27 +349,57 @@ class MainActivity : AppCompatActivity() {
             hint = "Enter Group Code (e.g., BUD-369)"
             inputType = InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
         }
+
         container.addView(etCode)
 
         AlertDialog.Builder(this)
             .setTitle("Join Group by Code")
             .setView(container)
             .setPositiveButton("Join") { _, _ ->
+
                 val code = etCode.text.toString().trim()
+
                 if (code.isEmpty()) {
-                    Toast.makeText(this, "Please enter a code", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(
+                        this,
+                        "Please enter a code",
+                        Toast.LENGTH_SHORT
+                    ).show()
                     return@setPositiveButton
                 }
 
-                Toast.makeText(this, "Searching cloud...", Toast.LENGTH_SHORT).show()
+                Toast.makeText(
+                    this,
+                    "Searching cloud...",
+                    Toast.LENGTH_SHORT
+                ).show()
+
                 lifecycleScope.launch {
+
                     val result = repository.joinGroupByCode(code)
+
                     result.onSuccess { group ->
-                        repository.linkGroupToUser(prefs.getUserId(), group.groupCode)
-                        Toast.makeText(this@MainActivity, "Joined ${group.groupName}!", Toast.LENGTH_SHORT).show()
+
+                        repository.linkGroupToUser(
+                            prefs.getUserId(),
+                            group.groupCode
+                        )
+
+                        Toast.makeText(
+                            this@MainActivity,
+                            "Joined ${group.groupName}!",
+                            Toast.LENGTH_SHORT
+                        ).show()
+
                         loadDashboardData()
+
                     }.onFailure { error ->
-                        Toast.makeText(this@MainActivity, error.message ?: "Failed to join", Toast.LENGTH_LONG).show()
+
+                        Toast.makeText(
+                            this@MainActivity,
+                            error.message ?: "Failed to join",
+                            Toast.LENGTH_LONG
+                        ).show()
                     }
                 }
             }
@@ -291,25 +407,52 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    // Adapter مخصص لعرض كروت الجروبات بنفس التصميم
-    inner class GroupsAdapter(private val items: List<GroupUiModel>) : BaseAdapter() {
+    // Groups Adapter
+    inner class GroupsAdapter(
+        private val items: List<GroupUiModel>
+    ) : BaseAdapter() {
+
         override fun getCount(): Int = items.size
+
         override fun getItem(position: Int): Any = items[position]
+
         override fun getItemId(position: Int): Long = position.toLong()
 
-        override fun getView(position: Int, convertView: View?, parent: ViewGroup?): View {
+        override fun getView(
+            position: Int,
+            convertView: View?,
+            parent: ViewGroup?
+        ): View {
+
             val view = convertView ?: LayoutInflater.from(this@MainActivity)
                 .inflate(R.layout.item_group, parent, false)
 
             val item = items[position]
-            val tvInitials = view.findViewById<TextView>(R.id.tvGroupInitials)
-            val tvName = view.findViewById<TextView>(R.id.tvItemGroupName)
-            val tvStatus = view.findViewById<TextView>(R.id.tvItemGroupStatus)
 
-            val words = item.group.groupName.trim().split(" ").filter { it.isNotEmpty() }
+            val tvInitials = view.findViewById<TextView>(
+                R.id.tvGroupInitials
+            )
+
+            val tvName = view.findViewById<TextView>(
+                R.id.tvItemGroupName
+            )
+
+            val tvStatus = view.findViewById<TextView>(
+                R.id.tvItemGroupStatus
+            )
+
+            val words = item.group.groupName
+                .trim()
+                .split(" ")
+                .filter { it.isNotEmpty() }
+
             val initials = when {
-                words.size >= 2 -> "${words[0].first()}${words[1].first()}".uppercase()
-                words.size == 1 -> words[0].take(2).uppercase()
+                words.size >= 2 ->
+                    "${words[0].first()}${words[1].first()}".uppercase()
+
+                words.size == 1 ->
+                    words[0].take(2).uppercase()
+
                 else -> "GR"
             }
 
@@ -317,17 +460,32 @@ class MainActivity : AppCompatActivity() {
             tvName.text = item.group.groupName
 
             when {
+
                 item.netBalance > 0.01 -> {
-                    tvStatus.text = "You're Owed ${item.netBalance.toInt()} EGP  •  ${item.group.groupCode}"
-                    tvStatus.setTextColor(Color.parseColor("#16A34A")) // أخضر
+                    tvStatus.text =
+                        "You're Owed ${item.netBalance.toInt()} EGP  •  ${item.group.groupCode}"
+
+                    tvStatus.setTextColor(
+                        Color.parseColor("#16A34A")
+                    )
                 }
+
                 item.netBalance < -0.01 -> {
-                    tvStatus.text = "You Owe ${abs(item.netBalance).toInt()} EGP  •  ${item.group.groupCode}"
-                    tvStatus.setTextColor(Color.parseColor("#DC2626")) // أحمر
+                    tvStatus.text =
+                        "You Owe ${abs(item.netBalance).toInt()} EGP  •  ${item.group.groupCode}"
+
+                    tvStatus.setTextColor(
+                        Color.parseColor("#DC2626")
+                    )
                 }
+
                 else -> {
-                    tvStatus.text = "Settled Up  •  Code: ${item.group.groupCode}"
-                    tvStatus.setTextColor(Color.parseColor("#6B7280")) // رمادي
+                    tvStatus.text =
+                        "Settled Up  •  Code: ${item.group.groupCode}"
+
+                    tvStatus.setTextColor(
+                        Color.parseColor("#6B7280")
+                    )
                 }
             }
 
