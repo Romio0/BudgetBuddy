@@ -1,7 +1,7 @@
+
 package com.example.budgetbuddy.ui
 
 import android.app.DatePickerDialog
-import android.content.Intent
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.enableEdgeToEdge
@@ -12,12 +12,12 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -73,11 +73,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.lifecycle.lifecycleScope
 import com.example.budgetbuddy.R
 import com.example.budgetbuddy.data.AppDatabase
-import com.example.budgetbuddy.utils.IntentKeys.EXTRA_GROUP_ID
+import com.example.budgetbuddy.data.ExpenseItem
+import com.example.budgetbuddy.data.ExpenseRepository
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import java.util.Calendar
 import java.util.Locale
 
@@ -89,6 +92,8 @@ private val PlaceholderGray = Color(0xFF7D8C8A)
 
 class AddEditExpenseActivity : AppCompatActivity() {
 
+    private lateinit var repository: ExpenseRepository
+
     private val cameraLauncher = registerForActivityResult(
         ActivityResultContracts.TakePicturePreview()
     ) { bitmap ->
@@ -99,71 +104,196 @@ class AddEditExpenseActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
         enableEdgeToEdge()
         setContentView(R.layout.activity_add_edit_expense)
 
         ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.main)) { v, insets ->
             val systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
-            v.setPadding(systemBars.left, systemBars.top, systemBars.right, systemBars.bottom)
+            v.setPadding(
+                systemBars.left,
+                systemBars.top,
+                systemBars.right,
+                systemBars.bottom
+            )
             insets
         }
 
         val db = AppDatabase.getInstance(this)
+        repository = ExpenseRepository(db)
 
         val composeView = findViewById<ComposeView>(R.id.compose_view)
+
         composeView.setContent {
             MaterialTheme {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
-                    color = Color.White,
+                    color = Color.White
                 ) {
-                    val groupIdParam = intent.getStringExtra(com.example.budgetbuddy.utils.IntentKeys.EXTRA_GROUP_ID).orEmpty()
-                    var selectedGroupId by remember { mutableStateOf(groupIdParam) }
+
+                    val groupIdParam = intent.getStringExtra(
+                        com.example.budgetbuddy.utils.IntentKeys.EXTRA_GROUP_ID
+                    ).orEmpty()
+
+                    var selectedGroupId by remember {
+                        mutableStateOf(groupIdParam)
+                    }
 
                     // Fetch all groups
                     val allGroups by remember(db) {
-                        kotlinx.coroutines.flow.flow { emit(db.groupDao().getAllGroups()) }
+                        kotlinx.coroutines.flow.flow {
+                            emit(db.groupDao().getAllGroups())
+                        }
                     }.collectAsState(initial = emptyList())
 
                     // Fetch members for the selected group
-                    val memberFlow: Flow<List<String>> = remember(db, selectedGroupId) {
+                    val memberFlow: Flow<List<String>> = remember(
+                        db,
+                        selectedGroupId
+                    ) {
                         if (selectedGroupId.isNotEmpty()) {
-                            db.memberDao().observeMembersForGroup(selectedGroupId).map { list -> list.map { it.memberName } }
+                            db.memberDao()
+                                .observeMembersForGroup(selectedGroupId)
+                                .map { list ->
+                                    list.map { it.memberName }
+                                }
                         } else {
                             kotlinx.coroutines.flow.flowOf(emptyList())
                         }
                     }
-                    val memberNames by memberFlow.collectAsState(initial = emptyList())
-                    
+
+                    val memberNames by memberFlow.collectAsState(
+                        initial = emptyList()
+                    )
+
                     AddEditExpenseScreen(
                         groups = allGroups,
                         selectedGroupId = selectedGroupId,
-                        onGroupSelected = { selectedGroupId = it },
+                        onGroupSelected = {
+                            selectedGroupId = it
+                        },
                         members = memberNames,
-                        onCameraClick = { cameraLauncher.launch(null) }
-                    ) { title, category, amount, currency, paidBy, selectedMembers, date ->
-                        // Todo: Save Expense Data into Room Database Here Instead of sending back using Intent
-                        val intent = Intent(this, GroupDetailsActivity::class.java).apply {
-                            putExtra(com.example.budgetbuddy.utils.IntentKeys.EXTRA_GROUP_ID, selectedGroupId)
-                            putExtra("EXTRA_TITLE", title)
-                            putExtra("EXTRA_CATEGORY", category)
-                            putExtra("EXTRA_AMOUNT", amount)
-                            putExtra("EXTRA_CURRENCY", currency)
-                            putExtra("EXTRA_PAID_BY", paidBy)
-                            putExtra("EXTRA_DATE", date)
-                            putStringArrayListExtra(
-                                "EXTRA_SPLIT",
-                                ArrayList(selectedMembers)
-                            )
+                        onCameraClick = {
+                            cameraLauncher.launch(null)
                         }
-                        startActivity(intent)
-                        finish()
+                    ) { title, category, amount, currency, paidBy, selectedMembers, date ->
+
+                        val parsedAmount = amount.toDoubleOrNull()
+
+                        // Validate input
+                        when {
+
+                            selectedGroupId.isBlank() -> {
+                                Toast.makeText(
+                                    this,
+                                    "Please select a group",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+
+                            title.isBlank() -> {
+                                Toast.makeText(
+                                    this,
+                                    "Please enter expense title",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+
+                            category.isBlank() -> {
+                                Toast.makeText(
+                                    this,
+                                    "Please select a category",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+
+                            parsedAmount == null ||
+                                    !parsedAmount.isFinite() ||
+                                    parsedAmount <= 0.0 -> {
+
+                                Toast.makeText(
+                                    this,
+                                    "Please enter a valid amount",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+
+                            currency != "EGP" -> {
+                                Toast.makeText(
+                                    this,
+                                    "Currently only EGP is supported",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+
+                            paidBy.isBlank() -> {
+                                Toast.makeText(
+                                    this,
+                                    "Please select who paid",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+
+                            selectedMembers.isEmpty() -> {
+                                Toast.makeText(
+                                    this,
+                                    "Please select members for the split",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+
+                            else -> {
+
+                                lifecycleScope.launch {
+                                    try {
+
+                                        val expenseDate = if (date.isBlank()) {
+                                            val calendar = Calendar.getInstance()
+
+                                            "${calendar.get(Calendar.DAY_OF_MONTH)}/" +
+                                                    "${calendar.get(Calendar.MONTH) + 1}/" +
+                                                    "${calendar.get(Calendar.YEAR)}"
+                                        } else {
+                                            date
+                                        }
+
+                                        val expense = ExpenseItem(
+                                            groupId = selectedGroupId,
+                                            title = title.trim(),
+                                            category = category,
+                                            amount = parsedAmount,
+                                            paidBy = paidBy,
+                                            splitAmong = selectedMembers.joinToString(","),
+                                            date = expenseDate
+                                        )
+
+                                        repository.addExpense(expense)
+
+                                        Toast.makeText(
+                                            this@AddEditExpenseActivity,
+                                            "Expense saved successfully",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+
+                                        finish()
+
+                                    } catch (e: Exception) {
+
+                                        Toast.makeText(
+                                            this@AddEditExpenseActivity,
+                                            "Failed to save expense: ${e.message}",
+                                            Toast.LENGTH_LONG
+                                        ).show()
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
         }
     }
-
+}
 
 @Preview
 @Composable
@@ -183,6 +313,7 @@ fun AddEditExpenseScreen(
         date: String
     ) -> Unit = { _, _, _, _, _, _, _ -> }
 ) {
+
     var title by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf("") }
     var amount by remember { mutableStateOf("") }
@@ -190,12 +321,30 @@ fun AddEditExpenseScreen(
     var selectedPaidBy by remember { mutableStateOf("") }
     var selectedDate by remember { mutableStateOf("") }
 
-    val categories = listOf("Food & Dining", "Transport", "Rent", "Utilities", "Entertainment", "Shopping", "Other")
-    val currencies = listOf("EGP", "USD", "EUR", "GBP", "SAR", "AED")
+    val categories = listOf(
+        "Food & Dining",
+        "Transport",
+        "Rent",
+        "Utilities",
+        "Entertainment",
+        "Shopping",
+        "Other"
+    )
+
+    val currencies = listOf(
+        "EGP",
+        "USD",
+        "EUR",
+        "GBP",
+        "SAR",
+        "AED"
+    )
 
     val memberSelections = remember(members) {
         mutableStateMapOf<String, Boolean>().apply {
-            members.forEach { put(it, false) }
+            members.forEach {
+                put(it, false)
+            }
         }
     }
 
@@ -251,6 +400,7 @@ fun AddEditExpenseScreen(
             .verticalScroll(rememberScrollState()),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
+
         Text(
             text = "Add Expense",
             fontSize = 20.sp,
@@ -262,44 +412,64 @@ fun AddEditExpenseScreen(
 
         // Group Selection
         if (groups.isNotEmpty()) {
+
             FormFieldLabel(text = "Group")
+
             val groupNames = groups.map { it.groupName }
-            val selectedGroupName = groups.find { it.id == selectedGroupId }?.groupName ?: ""
+
+            val selectedGroupName = groups.find {
+                it.id == selectedGroupId
+            }?.groupName ?: ""
+
             CustomDropdownMenu(
                 options = groupNames,
                 selectedOption = selectedGroupName,
                 placeholder = "Select Group",
-                onOptionSelected = { name -> 
-                    val group = groups.find { it.groupName == name }
-                    if (group != null) onGroupSelected(group.id)
+                onOptionSelected = { name ->
+                    val group = groups.find {
+                        it.groupName == name
+                    }
+
+                    if (group != null) {
+                        onGroupSelected(group.id)
+                    }
                 },
-                modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp)
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 16.dp)
             )
         }
 
         // Title Section
         FormFieldLabel(text = "Title")
+
         CustomOutlinedTextField(
             value = title,
             onValueChange = { title = it },
             placeholder = "Expense Title",
-            modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 8.dp)
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 8.dp, bottom = 8.dp)
         )
 
         Spacer(modifier = Modifier.height(16.dp))
 
         // Category Section
         FormFieldLabel(text = "Category")
+
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+
             CustomDropdownMenu(
                 options = categories,
                 selectedOption = selectedCategory,
                 placeholder = "Categories",
-                onOptionSelected = { selectedCategory = it },
+                onOptionSelected = {
+                    selectedCategory = it
+                },
                 modifier = Modifier.weight(1f)
             )
 
@@ -307,20 +477,33 @@ fun AddEditExpenseScreen(
             Box(
                 modifier = Modifier
                     .size(52.dp)
-                    .border(BorderStroke(1.dp, BorderColor), shape = RoundedCornerShape(10.dp))
-                    .clickable { onCameraClick() },
+                    .border(
+                        BorderStroke(1.dp, BorderColor),
+                        shape = RoundedCornerShape(10.dp)
+                    )
+                    .clickable {
+                        onCameraClick()
+                    },
                 contentAlignment = Alignment.Center
             ) {
-                CameraIcon(modifier = Modifier.size(24.dp), color = BorderColor)
+                CameraIcon(
+                    modifier = Modifier.size(24.dp),
+                    color = BorderColor
+                )
             }
 
             // Calendar Icon Button
             Box(
                 modifier = Modifier
                     .size(52.dp)
-                    .border(BorderStroke(1.dp, BorderColor), shape = RoundedCornerShape(10.dp))
+                    .border(
+                        BorderStroke(1.dp, BorderColor),
+                        shape = RoundedCornerShape(10.dp)
+                    )
                     .clickable {
+
                         val calendar = Calendar.getInstance()
+
                         DatePickerDialog(
                             context,
                             { _, year, month, dayOfMonth ->
@@ -333,7 +516,10 @@ fun AddEditExpenseScreen(
                     },
                 contentAlignment = Alignment.Center
             ) {
-                CalendarIcon(modifier = Modifier.size(22.dp), color = BorderColor)
+                CalendarIcon(
+                    modifier = Modifier.size(22.dp),
+                    color = BorderColor
+                )
             }
         }
 
@@ -341,25 +527,38 @@ fun AddEditExpenseScreen(
 
         // Amount Section
         FormFieldLabel(text = "Amount")
+
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+
             CustomDropdownMenu(
                 options = currencies,
                 selectedOption = selectedCurrency,
                 placeholder = "EGP",
-                onOptionSelected = { selectedCurrency = it },
+                onOptionSelected = {
+                    selectedCurrency = it
+                },
                 modifier = Modifier.width(100.dp)
             )
 
             CustomOutlinedTextField(
                 value = amount,
-                onValueChange = { amount = it },
+                onValueChange = {
+                    amount = it
+                },
                 placeholder = "Amount",
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                contentPadding = PaddingValues(top = 8.dp, bottom = 8.dp, start = 12.dp, end = 12.dp),
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Decimal
+                ),
+                contentPadding = PaddingValues(
+                    top = 8.dp,
+                    bottom = 8.dp,
+                    start = 12.dp,
+                    end = 12.dp
+                ),
                 modifier = Modifier.weight(1f)
             )
         }
@@ -368,11 +567,14 @@ fun AddEditExpenseScreen(
 
         // Paid By Section
         FormFieldLabel(text = "Paid By")
+
         CustomDropdownMenu(
             options = members,
             selectedOption = selectedPaidBy,
             placeholder = "Who Paid For It?",
-            onOptionSelected = { selectedPaidBy = it },
+            onOptionSelected = {
+                selectedPaidBy = it
+            },
             modifier = Modifier.fillMaxWidth()
         )
 
@@ -380,45 +582,81 @@ fun AddEditExpenseScreen(
 
         // Split Section
         FormFieldLabel(text = "Split")
+
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .border(BorderStroke(1.dp, BorderColor), shape = RoundedCornerShape(10.dp))
-                .background(Color.White, shape = RoundedCornerShape(10.dp))
+                .border(
+                    BorderStroke(1.dp, BorderColor),
+                    shape = RoundedCornerShape(10.dp)
+                )
+                .background(
+                    Color.White,
+                    shape = RoundedCornerShape(10.dp)
+                )
         ) {
-            if (members.isEmpty()) {
 
-            } else {
+            if (members.isNotEmpty()) {
+
                 Column {
+
                     members.forEachIndexed { index, member ->
+
                         val isChecked = memberSelections[member] ?: false
                         val displayAmount = getMemberSplitDisplayAmount(member)
 
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                                .clickable {
+                                    memberSelections[member] = !isChecked
+                                }
+                                .padding(
+                                    horizontal = 12.dp,
+                                    vertical = 8.dp
+                                ),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Row(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clickable { onToggleMember(member) },
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Checkbox(
-                                    checked = isChecked,
-                                    onCheckedChange = { onToggleMember(member) },
-                                    colors = CheckboxDefaults.colors(
-                                        checkedColor = BorderColor,
-                                        uncheckedColor = BorderColor,
-                                        checkmarkColor = Color.White
-                                    )
+
+                            Checkbox(
+                                checked = isChecked,
+                                onCheckedChange = {
+                                    memberSelections[member] = it
+                                },
+                                colors = CheckboxDefaults.colors(
+                                    checkedColor = BorderColor,
+                                    uncheckedColor = BorderColor,
+                                    checkmarkColor = Color.White
                                 )
+                            )
+
+                            Text(
+                                text = member,
+                                fontSize = 16.sp,
+                                color = TextDark,
+                                modifier = Modifier.padding(start = 8.dp)
+                            )
+
+                            Spacer(modifier = Modifier.weight(1f))
+
+                            Box(
+                                modifier = Modifier
+                                    .width(100.dp)
+                                    .height(36.dp)
+                                    .background(
+                                        TealLightPill,
+                                        shape = RoundedCornerShape(6.dp)
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
 
                                 Text(
-                                    text = member,
-                                    fontSize = 16.sp,
+                                    text = if (isChecked) {
+                                        formattedSplitAmount
+                                    } else {
+                                        "0.00"
+                                    },
+                                    fontSize = 15.sp,
                                     color = TextDark,
                                     modifier = Modifier.padding(start = 8.dp)
                                 )
@@ -467,7 +705,8 @@ fun AddEditExpenseScreen(
                             )
                         }
 
-                        if (index < (members.size - 1)) {
+                        if (index < members.size - 1) {
+
                             HorizontalDivider(
                                 color = BorderColor.copy(alpha = 0.5f),
                                 thickness = 1.dp
@@ -483,7 +722,12 @@ fun AddEditExpenseScreen(
         // Add Expense Primary Button
         Button(
             onClick = {
-                val selectedList = memberSelections.filterValues { it }.keys.toList()
+
+                val selectedList = memberSelections
+                    .filterValues { it }
+                    .keys
+                    .toList()
+
                 onAddExpenseClick(
                     title,
                     selectedCategory,
@@ -503,6 +747,7 @@ fun AddEditExpenseScreen(
                 contentColor = Color.White
             )
         ) {
+
             Text(
                 text = "Add Expense",
                 fontSize = 17.sp,
@@ -516,6 +761,7 @@ fun AddEditExpenseScreen(
 
 @Composable
 fun FormFieldLabel(text: String = "Label") {
+
     Text(
         text = text,
         fontSize = 15.sp,
@@ -535,17 +781,30 @@ fun CustomOutlinedTextField(
     placeholder: String,
     modifier: Modifier = Modifier,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
-    contentPadding: PaddingValues = PaddingValues(top = 8.dp, bottom = 8.dp, start = 12.dp, end = 12.dp)
+    contentPadding: PaddingValues = PaddingValues(
+        top = 8.dp,
+        bottom = 8.dp,
+        start = 12.dp,
+        end = 12.dp
+    )
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
+
+    val interactionSource = remember {
+        MutableInteractionSource()
+    }
+
     BasicTextField(
         value = value,
         onValueChange = onValueChange,
         singleLine = true,
         keyboardOptions = keyboardOptions,
-        textStyle = TextStyle(color = TextDark, fontSize = 15.sp),
+        textStyle = TextStyle(
+            color = TextDark,
+            fontSize = 15.sp
+        ),
         interactionSource = interactionSource,
         decorationBox = { innerTextField ->
+
             OutlinedTextFieldDefaults.DecorationBox(
                 value = value,
                 innerTextField = innerTextField,
@@ -554,6 +813,7 @@ fun CustomOutlinedTextField(
                 visualTransformation = VisualTransformation.None,
                 interactionSource = interactionSource,
                 placeholder = {
+
                     Text(
                         text = placeholder,
                         color = PlaceholderGray,
@@ -569,6 +829,7 @@ fun CustomOutlinedTextField(
                 ),
                 contentPadding = contentPadding,
                 container = {
+
                     OutlinedTextFieldDefaults.Container(
                         enabled = true,
                         isError = false,
@@ -596,29 +857,48 @@ fun CustomDropdownMenu(
     placeholder: String = "Select option",
     onOptionSelected: (String) -> Unit = {}
 ) {
-    var expanded by remember { mutableStateOf(false) }
+
+    var expanded by remember {
+        mutableStateOf(false)
+    }
 
     Box(modifier = modifier) {
+
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(52.dp)
-                .border(BorderStroke(1.dp, BorderColor), shape = RoundedCornerShape(10.dp))
-                .background(Color.White, shape = RoundedCornerShape(10.dp))
-                .clickable { expanded = true }
+                .border(
+                    BorderStroke(1.dp, BorderColor),
+                    shape = RoundedCornerShape(10.dp)
+                )
+                .background(
+                    Color.White,
+                    shape = RoundedCornerShape(10.dp)
+                )
+                .clickable {
+                    expanded = true
+                }
                 .padding(horizontal = 14.dp),
             contentAlignment = Alignment.CenterStart
         ) {
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
+
                 Text(
                     text = selectedOption.ifEmpty { placeholder },
-                    color = if (selectedOption.isNotEmpty()) TextDark else PlaceholderGray,
+                    color = if (selectedOption.isNotEmpty()) {
+                        TextDark
+                    } else {
+                        PlaceholderGray
+                    },
                     fontSize = 15.sp
                 )
+
                 Icon(
                     imageVector = Icons.Default.KeyboardArrowDown,
                     contentDescription = "Expand dropdown",
@@ -630,12 +910,21 @@ fun CustomDropdownMenu(
 
         DropdownMenu(
             expanded = expanded,
-            onDismissRequest = { expanded = false },
+            onDismissRequest = {
+                expanded = false
+            },
             modifier = Modifier.background(Color.White)
         ) {
+
             options.forEach { option ->
+
                 DropdownMenuItem(
-                    text = { Text(text = option, color = TextDark) },
+                    text = {
+                        Text(
+                            text = option,
+                            color = TextDark
+                        )
+                    },
                     onClick = {
                         onOptionSelected(option)
                         expanded = false
@@ -647,36 +936,65 @@ fun CustomDropdownMenu(
 }
 
 @Composable
-fun CameraIcon(modifier: Modifier = Modifier, color: Color = BorderColor) {
+fun CameraIcon(
+    modifier: Modifier = Modifier,
+    color: Color = BorderColor
+) {
+
     Canvas(modifier = modifier) {
+
         val w = size.width
         val h = size.height
         val strokeWidth = 1.6.dp.toPx()
 
         val bumpWidth = w * 0.35f
         val bumpHeight = h * 0.12f
+
         drawRoundRect(
             color = color,
-            topLeft = Offset((w - bumpWidth) / 2, 0f),
-            size = Size(bumpWidth, bumpHeight * 2),
-            cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx()),
+            topLeft = Offset(
+                (w - bumpWidth) / 2,
+                0f
+            ),
+            size = Size(
+                bumpWidth,
+                bumpHeight * 2
+            ),
+            cornerRadius = CornerRadius(
+                2.dp.toPx(),
+                2.dp.toPx()
+            ),
             style = Stroke(width = strokeWidth)
         )
 
         val bodyTop = h * 0.18f
         val bodyHeight = h * 0.78f
+
         drawRoundRect(
             color = color,
-            topLeft = Offset(0f, bodyTop),
-            size = Size(w, bodyHeight),
-            cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx()),
+            topLeft = Offset(
+                0f,
+                bodyTop
+            ),
+            size = Size(
+                w,
+                bodyHeight
+            ),
+            cornerRadius = CornerRadius(
+                4.dp.toPx(),
+                4.dp.toPx()
+            ),
             style = Stroke(width = strokeWidth)
         )
 
         val lensRadius = h * 0.22f
+
         drawCircle(
             color = color,
-            center = Offset(w / 2, bodyTop + bodyHeight / 2),
+            center = Offset(
+                w / 2,
+                bodyTop + bodyHeight / 2
+            ),
             radius = lensRadius,
             style = Stroke(width = strokeWidth)
         )
@@ -684,41 +1002,83 @@ fun CameraIcon(modifier: Modifier = Modifier, color: Color = BorderColor) {
 }
 
 @Composable
-fun CalendarIcon(modifier: Modifier = Modifier, color: Color = BorderColor) {
+fun CalendarIcon(
+    modifier: Modifier = Modifier,
+    color: Color = BorderColor
+) {
+
     Canvas(modifier = modifier) {
+
         val w = size.width
         val h = size.height
         val strokeWidth = 1.6.dp.toPx()
 
         val top = h * 0.15f
+
         drawRoundRect(
             color = color,
-            topLeft = Offset(0f, top),
-            size = Size(w, h - top),
-            cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx()),
+            topLeft = Offset(
+                0f,
+                top
+            ),
+            size = Size(
+                w,
+                h - top
+            ),
+            cornerRadius = CornerRadius(
+                4.dp.toPx(),
+                4.dp.toPx()
+            ),
             style = Stroke(width = strokeWidth)
         )
 
         val ringWidth = 2.dp.toPx()
         val ringHeight = h * 0.22f
+
         drawRoundRect(
             color = color,
-            topLeft = Offset(w * 0.28f - ringWidth / 2, 0f),
-            size = Size(ringWidth, ringHeight),
-            cornerRadius = CornerRadius(1.dp.toPx(), 1.dp.toPx())
+            topLeft = Offset(
+                w * 0.28f - ringWidth / 2,
+                0f
+            ),
+            size = Size(
+                ringWidth,
+                ringHeight
+            ),
+            cornerRadius = CornerRadius(
+                1.dp.toPx(),
+                1.dp.toPx()
+            )
         )
+
         drawRoundRect(
             color = color,
-            topLeft = Offset(w * 0.72f - ringWidth / 2, 0f),
-            size = Size(ringWidth, ringHeight),
-            cornerRadius = CornerRadius(1.dp.toPx(), 1.dp.toPx())
+            topLeft = Offset(
+                w * 0.72f - ringWidth / 2,
+                0f
+            ),
+            size = Size(
+                ringWidth,
+                ringHeight
+            ),
+            cornerRadius = CornerRadius(
+                1.dp.toPx(),
+                1.dp.toPx()
+            )
         )
 
         val lineY = top + (h - top) * 0.3f
+
         drawLine(
             color = color,
-            start = Offset(0f, lineY),
-            end = Offset(w, lineY),
+            start = Offset(
+                0f,
+                lineY
+            ),
+            end = Offset(
+                w,
+                lineY
+            ),
             strokeWidth = strokeWidth
         )
 
@@ -730,9 +1090,13 @@ fun CalendarIcon(modifier: Modifier = Modifier, color: Color = BorderColor) {
 
         for (i in 0..1) {
             for (j in 0..1) {
+
                 drawCircle(
                     color = color,
-                    center = Offset(startX + i * gapX, startY + j * gapY),
+                    center = Offset(
+                        startX + i * gapX,
+                        startY + j * gapY
+                    ),
                     radius = dotRadius
                 )
             }
@@ -743,8 +1107,8 @@ fun CalendarIcon(modifier: Modifier = Modifier, color: Color = BorderColor) {
 @Preview(showBackground = true)
 @Composable
 fun AddEditExpenseScreenPreview() {
+
     MaterialTheme {
         AddEditExpenseScreen()
     }
-}
 }

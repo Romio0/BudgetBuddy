@@ -42,6 +42,10 @@
         <activity
             android:name=".ui.GroupDetailsActivity"
             android:exported="false" />
+        <activity
+            android:name=".ui.AiAssistantActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize"/>
 
     </application>
 
