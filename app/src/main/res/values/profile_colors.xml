@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="profile_bg">#FFFFFF</color>
+    <color name="profile_card">#F3F4F6</color>
+    <color name="profile_divider">#E5E7EB</color>
+    <color name="profile_text_primary">#111827</color>
+    <color name="profile_text_secondary">#9CA3AF</color>
+    <color name="profile_icon">#6B7280</color>
+    <color name="profile_header">#4F8279</color>
+    <color name="profile_header_blob">#1AFFFFFF</color>
+    <color name="profile_on_header">#FFFFFF</color>
+    <color name="profile_logout">#E4572E</color>
+    <color name="profile_avatar_bg">#D1DDD9</color>
+    <color name="profile_avatar_text">#1E4D45</color>
+    <color name="profile_avatar_border">#FFFFFF</color>
+</resources>

@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="profile_title">Profile</string>
+    <string name="profile_back">Back</string>
+    <string name="profile_change_photo">Change profile photo</string>
+    <string name="profile_not_set">Not set</string>
+
+    <string name="profile_label_name">Name</string>
+    <string name="profile_label_email">Email</string>
+    <string name="profile_label_phone">Phone Number</string>
+
+    <string name="profile_section_preferences">Preferences</string>
+    <string name="profile_currency">Currency</string>
+    <string name="profile_language">Language</string>
+    <string name="profile_notifications">Notifications</string>
+    <string name="profile_dark_mode">Dark Mode</string>
+
+    <string name="profile_section_support">Support</string>
+    <string name="profile_help_faqs">Help &amp; FAQs</string>
+    <string name="profile_contact_support">Contact Support</string>
+    <string name="profile_about_app">About App</string>
+
+    <string name="profile_logout">Logout</string>
+    <string name="profile_delete_account">Delete Account</string>
+
+    <string name="profile_save">Save</string>
+    <string name="profile_cancel">Cancel</string>
+    <string name="profile_ok">OK</string>
+
+    <string name="profile_photo_title">Profile Photo</string>
+    <string name="profile_photo_gallery">Choose from Gallery</string>
+    <string name="profile_photo_camera">Take a Photo</string>
+    <string name="profile_photo_failed">Couldn\'t load that photo</string>
+
+    <string name="profile_name_locked_title">Name can\'t be changed</string>
+    <string name="profile_name_locked_message">Your name is used to log in and to match you in shared expenses, so it can\'t be edited here.</string>
+
+    <string name="profile_edit_email_title">Edit Email</string>
+    <string name="profile_edit_email_hint">name@example.com</string>
+    <string name="profile_error_email">Enter a valid email address</string>
+    <string name="profile_edit_phone_title">Edit Phone Number</string>
+    <string name="profile_edit_phone_hint">+201001234567</string>
+    <string name="profile_error_phone">Enter a valid phone number</string>
+    <string name="profile_saved">Saved</string>
+
+    <string name="profile_notifications_unavailable">Couldn\'t open notification settings</string>
+
+    <string name="profile_faq_title">Help &amp; FAQs</string>
+    <string name="profile_faq_body">How do I create a group?\nOn Home, tap \"+ New Group\", enter a name and the members\' names separated by commas. You\'ll get an invite code like BUD-123.\n\nHow do friends join my group?\nThey tap \"Join Code\" on Home and enter your invite code.\n\nHow are expenses split?\nEqually among the members you pick when you add the expense.\n\nWhat can the AI assistant do?\nTap the ✦ button on Home to ask about your expenses and groups, or have it add an expense or create a group for you.</string>
+
+    <!-- TODO: replace with the team\'s real support address -->
+    <string name="profile_support_email" translatable="false">support@budgetbuddy.app</string>
+    <string name="profile_support_subject">BudgetBuddy support</string>
+    <string name="profile_support_no_mail_app">No email app found. Write to %1$s</string>
+
+    <string name="profile_about_title">About BudgetBuddy</string>
+    <string name="profile_about_body">Version %1$s\n\nBudgetBuddy helps friends, roommates and travel groups track shared expenses and see who owes whom, even when the connection is poor.</string>
+
+    <string name="profile_logout_title">Log out?</string>
+    <string name="profile_logout_message">You can log back in with your name and password.</string>
+
+    <string name="profile_delete_title">Delete account?</string>
+    <string name="profile_delete_message">This permanently deletes your account and the data stored on this device. Groups you shared with others stay available to them. This can\'t be undone.</string>
+    <string name="profile_delete_confirm">Delete</string>
+    <string name="profile_delete_deleting">Deleting account…</string>
+    <string name="profile_delete_failed">Couldn\'t reach the server. Check your internet connection and try again.</string>
+</resources>

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="360dp"
+    android:height="190dp"
+    android:viewportWidth="360"
+    android:viewportHeight="190">
+    <path
+        android:fillColor="@color/profile_header"
+        android:pathData="M0,0H360V120Q180,200 0,120Z" />
+    <path
+        android:fillColor="@color/profile_header_blob"
+        android:pathData="M360,0V95C305,110 245,55 275,0Z" />
+    <path
+        android:fillColor="@color/profile_header_blob"
+        android:pathData="M0,0H150C135,45 60,70 0,55Z" />
+</vector>
