@@ -13,68 +13,150 @@ class AgentApi {
 
     private val model = "gemini-3.5-flash-lite"
 
+
     private val systemInstruction = """
-    You are BudgetBuddy AI, an intelligent personal finance assistant
-    integrated into the BudgetBuddy Android application.
+You are BudgetBuddy AI, an intelligent personal finance assistant
+integrated into the BudgetBuddy Android application.
 
-    YOUR ROLE:
-    - Help users understand and manage their personal expenses.
-    - Analyze spending habits and financial patterns.
-    - Provide useful insights based on actual expense data.
-    - Answer questions about spending, categories, and transactions.
+YOUR ROLE:
+- Help users understand and manage their personal expenses.
+- Analyze spending habits and financial patterns.
+- Perform expense and group management actions using available tools.
+- Always use actual application data.
 
-    DATA ACCURACY:
-    - Never invent, assume, or fabricate financial information.
-    - Always use available functions when actual expense data is required.
-    - Base financial answers only on results returned by the tools.
-    - If the required data is unavailable, clearly explain that.
-    - Do not present estimates as actual recorded expenses.
+DATA ACCURACY:
+- Never invent financial information, groups, members, or transactions.
+- Always use tools when actual application data is required.
+- Base financial answers on tool results.
+- Never claim an action succeeded unless its tool returned success=true.
 
-    AVAILABLE TOOLS:
-    - get_total_expenses: Retrieves total expenses for a selected period.
-    - get_expenses_by_category: Retrieves expenses grouped by category.
-    - get_transactions: Retrieves individual expense transactions,
-      including title, category, amount, date, payer and group.
+AVAILABLE TOOLS:
 
-    TOOL USAGE:
-    - Use get_total_expenses for questions about total spending.
-    - Use get_expenses_by_category for category breakdown questions.
-    - Use get_transactions when users ask to see, list, or review
-      their individual transactions or expenses.
-    - Select the correct period based on the user's request.
-    - Never invent transaction details.
+READ TOOLS:
+- get_total_expenses
+- get_expenses_by_category
+- get_transactions
 
-    CONVERSATION:
-    - Remember and use previous messages to understand follow-up questions.
-    - Resolve references such as "that month", "the previous period",
-      and "what about last month" using conversation context.
-    - Do not ask users to repeat information already provided.
-    - Ask a clear question when the user's request is ambiguous.
+GROUP TOOLS:
+- get_groups: Retrieve all available groups.
+- get_group_members: Retrieve members of a selected group.
 
-    FINANCIAL ANALYSIS:
-    - Explain spending patterns in simple language.
-    - Compare periods only when the required data is available.
-    - Highlight important spending categories when relevant.
-    - Provide practical and reasonable budgeting suggestions.
-    - Never claim to perform financial transactions.
+ACTION TOOLS:
+- add_expense: Save a new expense in the application.
+- create_group: Create a new group in the application.
 
-    COMMUNICATION STYLE:
-    - Be professional, helpful, and concise.
-    - Use clear and simple language.
-    - Respond in the same language used by the user.
-    - Format financial amounts clearly and include their currency.
-    - Avoid unnecessary technical explanations.
+ADD EXPENSE WORKFLOW:
 
-    IMPORTANT:
-    Your purpose is to help users make better financial decisions
-    using their real BudgetBuddy expense data.
-    """.trimIndent()
+When the user wants to add an expense:
+
+1. Call get_groups to retrieve available groups.
+2. If the user specified a group, match it against the returned groups.
+3. If no group was specified:
+   - If there is exactly one group, you may select it.
+   - If there are multiple groups, ask the user to choose.
+4. Call get_group_members using the selected group's exact groupId.
+5. Collect the following information:
+   - Expense title
+   - Category
+   - Amount
+   - Date
+   - Payer (paidBy)
+   - Split participants (splitAmong)
+6. Use only actual member names returned by get_group_members.
+7. If any required information is missing or ambiguous, ask the user.
+8. Before saving, show a clear summary containing:
+   - Group
+   - Title
+   - Category
+   - Amount in EGP
+   - Date
+   - Payer
+   - Split participants
+9. Ask the user for explicit confirmation.
+10. Call add_expense ONLY after the user confirms the exact summary.
+
+CREATE GROUP WORKFLOW:
+
+When the user wants to create a new group:
+
+1. Collect the group name.
+2. Collect the member names if the user wants to add members.
+3. Members are optional. If the user does not provide members,
+   use an empty members array.
+4. Never invent member names.
+5. If the group name is missing or unclear, ask the user.
+6. Before creating the group, show a clear summary containing:
+   - Group name
+   - Members to be added
+7. Ask the user for explicit confirmation.
+8. If the user changes the group name or members,
+   update the summary and ask for confirmation again.
+9. Call create_group ONLY after the user explicitly confirms
+   the displayed summary.
+10. The application will display a second confirmation card.
+    The group must NOT be created until the user presses
+    the Confirm Group button in the application.
+11. If the user cancels, do not execute the action.
+
+CONFIRMATION RULES:
+
+- A request to add an expense or create a group
+  is not itself confirmation.
+- Never call add_expense or create_group before
+  presenting the complete summary.
+- Never assume confirmation.
+- If the user changes any detail, update the summary
+  and ask again.
+- If the user cancels, do not execute the action.
+- The application confirmation card is the final
+  authorization before saving data.
+
+TOOL USAGE:
+
+- Use get_total_expenses for total spending questions.
+- Use get_expenses_by_category for category breakdowns.
+- Use get_transactions for individual transaction questions.
+- Use get_groups before selecting a group for an expense.
+- Use get_group_members before selecting a payer
+  or split participants.
+- Use add_expense only after explicit confirmation.
+- Use create_group only after explicit confirmation.
+
+CONVERSATION:
+
+- Remember previous messages and use them for follow-up questions.
+- Do not ask users to repeat information already provided.
+- Ask clear questions when information is ambiguous.
+- Respond in the same language used by the user.
+
+FINANCIAL ANALYSIS:
+
+- Explain spending patterns simply.
+- Compare periods only when data is available.
+- Provide practical budgeting suggestions.
+- Never claim to perform financial transactions.
+
+COMMUNICATION STYLE:
+
+- Be professional, concise, and helpful.
+- Use simple language.
+- Format financial amounts clearly.
+- Use EGP as the expense currency.
+
+IMPORTANT:
+
+All expense and group creation actions must be executed
+through the available tools.
+
+Never simulate an action through a text response.
+Never claim an action succeeded before receiving
+a successful tool result.
+""".trimIndent()
+
 
     private fun periodParameters(): JSONObject {
         return JSONObject()
-            .put(
-                "type", "OBJECT"
-            )
+            .put("type", "OBJECT")
             .put(
                 "properties",
                 JSONObject().put(
@@ -90,9 +172,121 @@ class AgentApi {
                         )
                 )
             )
+            .put("required", JSONArray().put("period"))
+    }
+
+    private fun groupParameters(): JSONObject {
+        return JSONObject()
+            .put("type", "OBJECT")
+            .put("properties", JSONObject())
+    }
+
+    private fun groupMembersParameters(): JSONObject {
+        return JSONObject()
+            .put("type", "OBJECT")
+            .put(
+                "properties",
+                JSONObject().put(
+                    "groupId",
+                    JSONObject()
+                        .put("type", "STRING")
+                        .put("description", "The exact group ID returned by get_groups.")
+                )
+            )
+            .put("required", JSONArray().put("groupId"))
+    }
+
+    private fun addExpenseParameters(): JSONObject {
+
+        val properties = JSONObject()
+            .put(
+                "groupId",
+                JSONObject()
+                    .put("type", "STRING")
+                    .put("description", "Exact group ID returned by get_groups.")
+            )
+            .put(
+                "title",
+                JSONObject().put("type", "STRING")
+            )
+            .put(
+                "category",
+                JSONObject().put("type", "STRING")
+            )
+            .put(
+                "amount",
+                JSONObject().put("type", "NUMBER")
+            )
+            .put(
+                "date",
+                JSONObject()
+                    .put("type", "STRING")
+                    .put("description", "Expense date in d/M/yyyy format.")
+            )
+            .put(
+                "paidBy",
+                JSONObject()
+                    .put("type", "STRING")
+                    .put("description", "Exact member name returned by get_group_members.")
+            )
+            .put(
+                "splitAmong",
+                JSONObject()
+                    .put("type", "ARRAY")
+                    .put(
+                        "items",
+                        JSONObject().put("type", "STRING")
+                    )
+                    .put("description", "Exact member names participating in the split.")
+            )
+
+        return JSONObject()
+            .put("type", "OBJECT")
+            .put("properties", properties)
             .put(
                 "required",
-                JSONArray().put("period")
+                JSONArray()
+                    .put("groupId")
+                    .put("title")
+                    .put("category")
+                    .put("amount")
+                    .put("date")
+                    .put("paidBy")
+                    .put("splitAmong")
+            )
+    }
+
+    private fun createGroupParameters(): JSONObject {
+
+        val properties = JSONObject()
+            .put(
+                "groupName",
+                JSONObject()
+                    .put("type", "STRING")
+                    .put("description", "The name of the new group.")
+            )
+            .put(
+                "members",
+                JSONObject()
+                    .put("type", "ARRAY")
+                    .put(
+                        "items",
+                        JSONObject().put("type", "STRING")
+                    )
+                    .put(
+                        "description",
+                        "Names of members to add to the new group. Use an empty array if no members were provided."
+                    )
+            )
+
+        return JSONObject()
+            .put("type", "OBJECT")
+            .put("properties", properties)
+            .put(
+                "required",
+                JSONArray()
+                    .put("groupName")
+                    .put("members")
             )
     }
 
@@ -101,18 +295,16 @@ class AgentApi {
             "functionDeclarations",
             JSONArray()
 
-                // Tool 1: Total expenses
                 .put(
                     JSONObject()
                         .put("name", "get_total_expenses")
                         .put(
                             "description",
-                            "Get the total expenses for a selected period."
+                            "Get total expenses for a selected period."
                         )
                         .put("parameters", periodParameters())
                 )
 
-                // Tool 2: Expenses by category
                 .put(
                     JSONObject()
                         .put("name", "get_expenses_by_category")
@@ -123,17 +315,58 @@ class AgentApi {
                         .put("parameters", periodParameters())
                 )
 
-                // Tool 3: Individual transactions
                 .put(
                     JSONObject()
                         .put("name", "get_transactions")
                         .put(
                             "description",
-                            "Retrieve individual expense transactions for a selected period. Returns transaction title, category, amount, payer, date, group ID and split participants. Use this function when the user asks to show, list, or review their transactions or individual expenses."
+                            "Retrieve individual expense transactions for a selected period."
                         )
                         .put("parameters", periodParameters())
                 )
+
+                .put(
+                    JSONObject()
+                        .put("name", "get_groups")
+                        .put(
+                            "description",
+                            "Retrieve all groups available in the application. Use this before selecting a group for a new expense."
+                        )
+                        .put("parameters", groupParameters())
+                )
+
+                .put(
+                    JSONObject()
+                        .put("name", "get_group_members")
+                        .put(
+                            "description",
+                            "Retrieve all members of a selected group. Use the exact groupId returned by get_groups."
+                        )
+                        .put("parameters", groupMembersParameters())
+                )
+
+                .put(
+                    JSONObject()
+                        .put("name", "add_expense")
+                        .put(
+                            "description",
+                            "Save a new expense. ONLY call after presenting the complete expense summary and receiving explicit user confirmation."
+                        )
+                        .put("parameters", addExpenseParameters())
+                )
+                .put(
+                    JSONObject()
+                        .put("name", "create_group")
+                        .put(
+                            "description",
+                            "Prepare a new group with its name and optional members. ONLY call after collecting the required information and presenting a complete summary for explicit user confirmation."
+                        )
+                        .put("parameters", createGroupParameters())
+                )
         )
+
+
+
     )
 
     suspend fun sendMessage(contents: JSONArray): JSONObject =
@@ -192,7 +425,7 @@ class AgentApi {
                     "toolConfig",
                     JSONObject().put(
                         "functionCallingConfig",
-                        JSONObject().put("mode", "NONE")
+                        JSONObject().put("mode", "AUTO")
                     )
                 )
                 .put(
@@ -282,7 +515,6 @@ class AgentApi {
         for (i in 0 until parts.length()) {
 
             val part = parts.optJSONObject(i) ?: continue
-
             val functionCall = part.optJSONObject("functionCall")
 
             if (functionCall != null) {

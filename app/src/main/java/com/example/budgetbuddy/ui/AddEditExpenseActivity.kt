@@ -652,7 +652,7 @@ fun AddEditExpenseScreen(
 
                                 Text(
                                     text = if (isChecked) {
-                                        formattedSplitAmount
+                                        displayAmount
                                     } else {
                                         "0.00"
                                     },

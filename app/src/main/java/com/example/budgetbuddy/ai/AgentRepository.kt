@@ -15,20 +15,23 @@ class AgentRepository(
     private val conversationHistory = JSONArray()
     private var historyLoaded = false
 
-    // Restore previous conversation from Room
-    suspend fun restoreConversation(): List<ChatMessage> {
+    // Pending expense
+    private var pendingExpense: JSONObject? = null
+    private var pendingExpenseModelContent: JSONObject? = null
 
+    // Pending group
+    private var pendingGroup: JSONObject? = null
+    private var pendingGroupModelContent: JSONObject? = null
+
+    suspend fun restoreConversation(): List<ChatMessage> {
         val savedMessages = chatMessageDao.getAllMessages()
 
         if (!historyLoaded) {
             for (message in savedMessages) {
                 if (message.contentJson.isNotBlank()) {
-                    conversationHistory.put(
-                        JSONObject(message.contentJson)
-                    )
+                    conversationHistory.put(JSONObject(message.contentJson))
                 }
             }
-
             historyLoaded = true
         }
 
@@ -38,13 +41,16 @@ class AgentRepository(
     }
 
     suspend fun sendMessage(message: String): JSONObject {
-
         require(message.isNotBlank()) {
             "Message cannot be empty"
         }
 
-        if (!historyLoaded) {
-            restoreConversation()
+        if (!historyLoaded) restoreConversation()
+
+        if (hasPendingAction()) {
+            return errorResponse(
+                "Please confirm or cancel the pending action first."
+            )
         }
 
         val userContent = JSONObject()
@@ -66,58 +72,291 @@ class AgentRepository(
             )
         )
 
-        val response = agentApi.sendMessage(conversationHistory)
+        return processResponse(
+            agentApi.sendMessage(conversationHistory)
+        )
+    }
 
-        return when (response.optString("type")) {
+    // =========================================================
+    // PROCESS TOOL CALLS
+    // =========================================================
 
-            "message" -> {
+    private suspend fun processResponse(
+        initialResponse: JSONObject
+    ): JSONObject {
 
-                saveModelMessage(response)
+        var response = initialResponse
+        var toolCallsCount = 0
 
-                response
+        while (response.optString("type") == "tool_call") {
+
+            toolCallsCount++
+
+            if (toolCallsCount > 8) {
+                return errorResponse(
+                    "Too many tool calls in one request."
+                )
             }
 
-            "tool_call" -> {
+            val toolName = response.getString("tool")
 
-                executeToolCall(response)
-            }
+            val arguments = response.optJSONObject("arguments")
+                ?: JSONObject()
 
-            else -> {
-                JSONObject()
-                    .put("success", false)
-                    .put("error", "Unknown response type")
+            val modelContent = response.optJSONObject("modelContent")
+                ?: throw Exception("Missing Gemini model content")
+
+            conversationHistory.put(modelContent)
+
+            when (toolName) {
+
+                "add_expense" -> {
+
+                    if (hasPendingAction()) {
+                        return errorResponse(
+                            "Another action is already awaiting confirmation."
+                        )
+                    }
+
+                    pendingExpense = JSONObject(arguments.toString())
+                    pendingExpenseModelContent =
+                        JSONObject(modelContent.toString())
+
+                    return JSONObject()
+                        .put("success", true)
+                        .put("type", "confirmation_required")
+                        .put("action", "add_expense")
+                        .put("expense", pendingExpense)
+                }
+
+                "create_group" -> {
+
+                    if (hasPendingAction()) {
+                        return errorResponse(
+                            "Another action is already awaiting confirmation."
+                        )
+                    }
+
+                    pendingGroup = JSONObject(arguments.toString())
+                    pendingGroupModelContent =
+                        JSONObject(modelContent.toString())
+
+                    return JSONObject()
+                        .put("success", true)
+                        .put("type", "confirmation_required")
+                        .put("action", "create_group")
+                        .put("group", pendingGroup)
+                }
+
+                else -> {
+
+                    val toolResult = toolExecutor.execute(
+                        toolName,
+                        arguments
+                    )
+
+                    appendToolResult(toolName, toolResult)
+
+                    response = agentApi.sendToolResult(
+                        conversationHistory
+                    )
+                }
             }
+        }
+
+        if (response.optString("type") == "message") {
+            saveModelMessage(response)
+        }
+
+        return response
+    }
+
+    // =========================================================
+    // CONFIRM EXPENSE
+    // =========================================================
+
+    suspend fun confirmPendingExpense(): JSONObject {
+
+        val arguments = pendingExpense
+            ?: return errorResponse("There is no pending expense.")
+
+        val modelContent = pendingExpenseModelContent
+            ?: return errorResponse(
+                "Pending expense confirmation data is missing."
+            )
+
+        val toolResult = toolExecutor.executeConfirmedExpense(
+            arguments
+        )
+
+        if (!toolResult.optBoolean("success", false)) {
+            return errorResponse(
+                toolResult.optString(
+                    "error",
+                    "Failed to save expense."
+                )
+            )
+        }
+
+        saveFunctionCall(modelContent)
+        appendToolResult("add_expense", toolResult)
+
+        pendingExpense = null
+        pendingExpenseModelContent = null
+
+        return continueAfterAction(
+            "Expense saved successfully.",
+            "The expense was saved successfully, but I couldn't retrieve Gemini's response."
+        )
+    }
+
+    // =========================================================
+    // CANCEL EXPENSE
+    // =========================================================
+
+    suspend fun cancelPendingExpense(): JSONObject {
+
+        val modelContent = pendingExpenseModelContent
+            ?: return errorResponse("There is no pending expense.")
+
+        saveFunctionCall(modelContent)
+
+        appendToolResult(
+            "add_expense",
+            JSONObject()
+                .put("success", false)
+                .put("cancelled", true)
+                .put("message", "The user cancelled this expense.")
+        )
+
+        pendingExpense = null
+        pendingExpenseModelContent = null
+
+        return continueAfterAction(
+            "Expense cancelled. Nothing was saved.",
+            "Expense cancelled. Nothing was saved."
+        )
+    }
+
+    // =========================================================
+    // CONFIRM GROUP
+    // =========================================================
+
+    suspend fun confirmPendingGroup(): JSONObject {
+
+        val arguments = pendingGroup
+            ?: return errorResponse("There is no pending group.")
+
+        val modelContent = pendingGroupModelContent
+            ?: return errorResponse(
+                "Pending group confirmation data is missing."
+            )
+
+        val toolResult = toolExecutor.executeConfirmedGroup(
+            arguments
+        )
+
+        if (!toolResult.optBoolean("success", false)) {
+            return errorResponse(
+                toolResult.optString(
+                    "error",
+                    "Failed to create group."
+                )
+            )
+        }
+
+        saveFunctionCall(modelContent)
+        appendToolResult("create_group", toolResult)
+
+        pendingGroup = null
+        pendingGroupModelContent = null
+
+        return continueAfterAction(
+            "Group created successfully.",
+            "The group was created successfully, but I couldn't retrieve Gemini's response."
+        )
+    }
+
+    // =========================================================
+    // CANCEL GROUP
+    // =========================================================
+
+    suspend fun cancelPendingGroup(): JSONObject {
+
+        val modelContent = pendingGroupModelContent
+            ?: return errorResponse("There is no pending group.")
+
+        saveFunctionCall(modelContent)
+
+        appendToolResult(
+            "create_group",
+            JSONObject()
+                .put("success", false)
+                .put("cancelled", true)
+                .put(
+                    "message",
+                    "The user cancelled this group creation."
+                )
+        )
+
+        pendingGroup = null
+        pendingGroupModelContent = null
+
+        return continueAfterAction(
+            "Group creation cancelled. Nothing was saved.",
+            "Group creation cancelled. Nothing was saved."
+        )
+    }
+
+    // =========================================================
+    // CONTINUE AFTER ACTION
+    // =========================================================
+
+    private suspend fun continueAfterAction(
+        successMessage: String,
+        fallbackMessage: String
+    ): JSONObject {
+
+        return try {
+
+            processResponse(
+                agentApi.sendToolResult(conversationHistory)
+            )
+
+        } catch (e: Exception) {
+
+            JSONObject()
+                .put("success", true)
+                .put("type", "message")
+                .put("reply", fallbackMessage)
         }
     }
 
-    private suspend fun executeToolCall(
-        response: JSONObject
-    ): JSONObject {
+    // =========================================================
+    // SAVE FUNCTION CALL
+    // =========================================================
 
-        val toolName = response.getString("tool")
-
-        val arguments = response.optJSONObject("arguments")
-            ?: JSONObject()
-
-        val modelContent = response.optJSONObject("modelContent")
-            ?: throw Exception("Missing Gemini model content")
-
-        // Save Gemini function call
-        conversationHistory.put(modelContent)
+    private suspend fun saveFunctionCall(
+        modelContent: JSONObject
+    ) {
 
         chatMessageDao.insertMessage(
             ChatMessage(
-                role = "tool",
+                role = "model",
                 displayText = "",
                 contentJson = modelContent.toString()
             )
         )
+    }
 
-        // Execute tool locally
-        val toolResult = toolExecutor.execute(
-            toolName,
-            arguments
-        )
+    // =========================================================
+    // APPEND FUNCTION RESPONSE
+    // =========================================================
+
+    private suspend fun appendToolResult(
+        toolName: String,
+        toolResult: JSONObject
+    ) {
 
         val functionResponse = JSONObject()
             .put("name", toolName)
@@ -126,7 +365,7 @@ class AgentRepository(
                 JSONObject().put("result", toolResult)
             )
 
-        val functionResponseContent = JSONObject()
+        val content = JSONObject()
             .put("role", "user")
             .put(
                 "parts",
@@ -138,29 +377,24 @@ class AgentRepository(
                 )
             )
 
-        // Save function response in history
-        conversationHistory.put(functionResponseContent)
+        conversationHistory.put(content)
 
         chatMessageDao.insertMessage(
             ChatMessage(
                 role = "tool",
                 displayText = "",
-                contentJson = functionResponseContent.toString()
+                contentJson = content.toString()
             )
         )
-
-        val finalResponse = agentApi.sendToolResult(
-            conversationHistory
-        )
-
-        if (finalResponse.optString("type") == "message") {
-            saveModelMessage(finalResponse)
-        }
-
-        return finalResponse
     }
 
-    private suspend fun saveModelMessage(response: JSONObject) {
+    // =========================================================
+    // SAVE MODEL MESSAGE
+    // =========================================================
+
+    private suspend fun saveModelMessage(
+        response: JSONObject
+    ) {
 
         val modelContent = response.optJSONObject("modelContent")
             ?: return
@@ -176,14 +410,50 @@ class AgentRepository(
         )
     }
 
+    // =========================================================
+    // PENDING ACTIONS
+    // =========================================================
+
+    fun hasPendingExpense(): Boolean {
+        return pendingExpense != null
+    }
+
+    fun hasPendingGroup(): Boolean {
+        return pendingGroup != null
+    }
+
+    fun hasPendingAction(): Boolean {
+        return hasPendingExpense() || hasPendingGroup()
+    }
+
+    // =========================================================
+    // ERROR RESPONSE
+    // =========================================================
+
+    private fun errorResponse(message: String): JSONObject {
+        return JSONObject()
+            .put("success", false)
+            .put("type", "error")
+            .put("error", message)
+    }
+
+    // =========================================================
+    // CLEAR CONVERSATION
+    // =========================================================
+
     suspend fun clearConversation() {
 
         while (conversationHistory.length() > 0) {
             conversationHistory.remove(0)
         }
 
+        pendingExpense = null
+        pendingExpenseModelContent = null
+
+        pendingGroup = null
+        pendingGroupModelContent = null
+
         chatMessageDao.clearMessages()
         historyLoaded = true
     }
 }
-
