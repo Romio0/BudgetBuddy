@@ -19,6 +19,7 @@ import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
+import androidx.core.view.WindowCompat
 import com.example.budgetbuddy.R
 import com.example.budgetbuddy.ai.AgentApi
 import com.example.budgetbuddy.ai.AgentRepository
@@ -26,7 +27,6 @@ import com.example.budgetbuddy.ai.AgentToolExecutor
 import com.example.budgetbuddy.data.AppDatabase
 import com.example.budgetbuddy.data.ExpenseRepository
 import kotlinx.coroutines.launch
-import androidx.core.view.WindowCompat
 
 private data class TransactionCardData(
     val title: String,
@@ -50,6 +50,7 @@ class AiAssistantActivity : AppCompatActivity() {
 
     private var isSending = false
     private var isRestoring = true
+    private var isAwaitingConfirmation = false
 
     private val green = Color.rgb(18, 78, 64)
     private val darkGreen = Color.rgb(10, 65, 48)
@@ -133,6 +134,10 @@ class AiAssistantActivity : AppCompatActivity() {
         restoreChatHistory()
     }
 
+    // --------------------------------------------------
+    // Restore Chat History
+    // --------------------------------------------------
+
     private fun restoreChatHistory() {
 
         lifecycleScope.launch {
@@ -176,9 +181,13 @@ class AiAssistantActivity : AppCompatActivity() {
         }
     }
 
+    // --------------------------------------------------
+    // Clear Conversation
+    // --------------------------------------------------
+
     private fun showClearConversationDialog() {
 
-        if (isRestoring || isSending) {
+        if (isRestoring || isSending || isAwaitingConfirmation) {
             Toast.makeText(
                 this,
                 "Please wait until the current operation finishes.",
@@ -202,7 +211,7 @@ class AiAssistantActivity : AppCompatActivity() {
 
     private fun clearConversation() {
 
-        if (isSending || isRestoring) return
+        if (isSending || isRestoring || isAwaitingConfirmation) return
 
         btnClearChat.isEnabled = false
 
@@ -241,8 +250,12 @@ class AiAssistantActivity : AppCompatActivity() {
         suggestionsTitle.visibility = if (show) View.VISIBLE else View.GONE
     }
 
+    // --------------------------------------------------
+    // Send Message
+    // --------------------------------------------------
+
     private fun sendPrompt(prompt: String) {
-        if (isRestoring || isSending) return
+        if (isRestoring || isSending || isAwaitingConfirmation) return
 
         etMessage.setText(prompt)
         sendCurrentMessage()
@@ -250,6 +263,7 @@ class AiAssistantActivity : AppCompatActivity() {
 
     private fun sendCurrentMessage() {
 
+        if (isAwaitingConfirmation) return
         if (isSending || isRestoring) return
 
         val message = etMessage.text.toString().trim()
@@ -267,23 +281,7 @@ class AiAssistantActivity : AppCompatActivity() {
         lifecycleScope.launch {
             try {
                 val response = agentRepository.sendMessage(message)
-
-                val reply = when (response.optString("type")) {
-                    "message" -> response.optString("reply")
-                    else -> response.optString(
-                        "error",
-                        "I couldn't process that request."
-                    )
-                }
-
-                if (reply.isNotBlank()) {
-                    addMessage(reply, isUser = false)
-                } else {
-                    addMessage(
-                        "I received an empty response. Please try again.",
-                        isUser = false
-                    )
-                }
+                handleAgentResponse(response)
 
             } catch (error: Exception) {
 
@@ -298,25 +296,596 @@ class AiAssistantActivity : AppCompatActivity() {
         }
     }
 
-    private fun setLoading(loading: Boolean) {
+    // --------------------------------------------------
+    // Handle Agent Response
+    // --------------------------------------------------
 
-        isSending = loading
+    private fun handleAgentResponse(response: org.json.JSONObject) {
 
-        btnSend.isEnabled = !loading
-        btnSend.alpha = if (loading) 0.55f else 1f
+        when (response.optString("type")) {
 
-        btnClearChat.isEnabled = !loading
-        btnClearChat.alpha = if (loading) 0.55f else 1f
+            "confirmation_required" -> {
 
-        tvTyping.visibility =
-            if (loading) View.VISIBLE else View.GONE
+                isAwaitingConfirmation = true
 
-        etMessage.isEnabled = !loading
+                when (response.optString("action")) {
+
+                    "create_group" -> {
+
+                        val group = response.optJSONObject("group")
+
+                        if (group == null) {
+                            isAwaitingConfirmation = false
+                            addMessage(
+                                "I couldn't prepare the group confirmation.",
+                                isUser = false
+                            )
+                            return
+                        }
+
+                        addMessage(
+                            "Please review this group before I create it.",
+                            isUser = false
+                        )
+
+                        addGroupConfirmationCard(group)
+                    }
+
+                    "add_expense", "" -> {
+
+                        val expense = response.optJSONObject("expense")
+
+                        if (expense == null) {
+                            isAwaitingConfirmation = false
+                            addMessage(
+                                "I couldn't prepare the expense confirmation.",
+                                isUser = false
+                            )
+                            return
+                        }
+
+                        addMessage(
+                            "Please review this expense before I save it.",
+                            isUser = false
+                        )
+
+                        addConfirmationCard(expense)
+                    }
+
+                    else -> {
+                        isAwaitingConfirmation = false
+                        addMessage(
+                            "I received an unsupported confirmation request.",
+                            isUser = false
+                        )
+                    }
+                }
+            }
+
+            "message" -> {
+                val reply = response.optString("reply")
+
+                addMessage(
+                    reply.ifBlank { "I received an empty response." },
+                    isUser = false
+                )
+            }
+
+            else -> {
+                addMessage(
+                    response.optString(
+                        "error",
+                        "I couldn't process that request."
+                    ),
+                    isUser = false
+                )
+            }
+        }
 
         scrollToBottom()
     }
 
-    // Add a user or AI message to the conversation.
+    // --------------------------------------------------
+    // Expense Confirmation Card
+    // --------------------------------------------------
+
+    private fun addConfirmationCard(expense: org.json.JSONObject) {
+
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(16), dp(16), dp(16))
+            background = roundedDrawable(
+                Color.rgb(232, 244, 237),
+                18
+            )
+            elevation = dp(3).toFloat()
+        }
+
+        card.addView(
+            TextView(this).apply {
+                text = "Confirm New Expense"
+                textSize = 17f
+                setTextColor(darkGreen)
+                setTypeface(null, Typeface.BOLD)
+            }
+        )
+
+        val details = listOf(
+            "Title" to expense.optString("title"),
+            "Category" to expense.optString("category"),
+            "Amount" to "${expense.optString("amount")} EGP",
+            "Date" to expense.optString("date"),
+            "Paid by" to expense.optString("paidBy"),
+            "Split among" to expense.optJSONArray("splitAmong")
+                ?.let { array ->
+                    (0 until array.length()).joinToString(", ") {
+                        array.optString(it)
+                    }
+                }.orEmpty()
+        )
+
+        details.forEach { (label, value) ->
+
+            card.addView(
+                TextView(this).apply {
+                    text = "$label: $value"
+                    textSize = 14f
+                    setTextColor(textColor)
+                    setPadding(0, dp(8), 0, 0)
+                }
+            )
+        }
+
+        val buttonsRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(0, dp(18), 0, 0)
+        }
+
+        val cancelButton = Button(this).apply {
+            text = "Cancel"
+            isAllCaps = false
+            textSize = 13f
+            setTextColor(darkGreen)
+            background = roundedDrawable(Color.WHITE, 12)
+        }
+
+        val confirmButton = Button(this).apply {
+            text = "Confirm Expense"
+            isAllCaps = false
+            textSize = 13f
+            setTextColor(Color.WHITE)
+            background = roundedDrawable(green, 12)
+        }
+
+        buttonsRow.addView(
+            cancelButton,
+            LinearLayout.LayoutParams(0, dp(48), 1f).apply {
+                marginEnd = dp(8)
+            }
+        )
+
+        buttonsRow.addView(
+            confirmButton,
+            LinearLayout.LayoutParams(0, dp(48), 1.4f)
+        )
+
+        card.addView(buttonsRow)
+
+        addAssistantCardToChat(card)
+
+        confirmButton.setOnClickListener {
+
+            if (isSending || !isAwaitingConfirmation) return@setOnClickListener
+
+            confirmButton.isEnabled = false
+            cancelButton.isEnabled = false
+
+            confirmPendingExpense()
+        }
+
+        cancelButton.setOnClickListener {
+
+            if (isSending || !isAwaitingConfirmation) return@setOnClickListener
+
+            confirmButton.isEnabled = false
+            cancelButton.isEnabled = false
+
+            cancelPendingExpense()
+        }
+
+        scrollToBottom()
+    }
+
+    // --------------------------------------------------
+    // Group Confirmation Card
+    // --------------------------------------------------
+
+    private fun addGroupConfirmationCard(group: org.json.JSONObject) {
+
+        val membersArray = group.optJSONArray("members")
+
+        val members = membersArray?.let { array ->
+            (0 until array.length())
+                .map { array.optString(it) }
+                .filter { it.isNotBlank() }
+        }.orEmpty()
+
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(16), dp(16), dp(16))
+            background = roundedDrawable(
+                Color.rgb(232, 244, 237),
+                18
+            )
+            elevation = dp(3).toFloat()
+        }
+
+        card.addView(
+            TextView(this).apply {
+                text = "Confirm New Group"
+                textSize = 17f
+                setTextColor(darkGreen)
+                setTypeface(null, Typeface.BOLD)
+            }
+        )
+
+        val details = listOf(
+            "Group name" to group.optString("groupName"),
+            "Members" to if (members.isEmpty()) {
+                "No members added"
+            } else {
+                members.joinToString(", ")
+            }
+        )
+
+        details.forEach { (label, value) ->
+
+            card.addView(
+                TextView(this).apply {
+                    text = "$label: $value"
+                    textSize = 14f
+                    setTextColor(textColor)
+                    setPadding(0, dp(8), 0, 0)
+                }
+            )
+        }
+
+        val buttonsRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(0, dp(18), 0, 0)
+        }
+
+        val cancelButton = Button(this).apply {
+            text = "Cancel"
+            isAllCaps = false
+            textSize = 13f
+            setTextColor(darkGreen)
+            background = roundedDrawable(Color.WHITE, 12)
+        }
+
+        val confirmButton = Button(this).apply {
+            text = "Confirm Group"
+            isAllCaps = false
+            textSize = 13f
+            setTextColor(Color.WHITE)
+            background = roundedDrawable(green, 12)
+        }
+
+        buttonsRow.addView(
+            cancelButton,
+            LinearLayout.LayoutParams(0, dp(48), 1f).apply {
+                marginEnd = dp(8)
+            }
+        )
+
+        buttonsRow.addView(
+            confirmButton,
+            LinearLayout.LayoutParams(0, dp(48), 1.4f)
+        )
+
+        card.addView(buttonsRow)
+
+        addAssistantCardToChat(card)
+
+        confirmButton.setOnClickListener {
+
+            if (isSending || !isAwaitingConfirmation) {
+                return@setOnClickListener
+            }
+
+            confirmButton.isEnabled = false
+            cancelButton.isEnabled = false
+
+            confirmPendingGroup()
+        }
+
+        cancelButton.setOnClickListener {
+
+            if (isSending || !isAwaitingConfirmation) {
+                return@setOnClickListener
+            }
+
+            confirmButton.isEnabled = false
+            cancelButton.isEnabled = false
+
+            cancelPendingGroup()
+        }
+
+        scrollToBottom()
+    }
+
+    // --------------------------------------------------
+    // Add Confirmation Card To Chat
+    // --------------------------------------------------
+
+    private fun addAssistantCardToChat(card: View) {
+
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.START
+            setPadding(0, dp(7), 0, dp(7))
+        }
+
+        val avatar = TextView(this).apply {
+            text = "✦"
+            textSize = 17f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            background = roundedDrawable(green, 16)
+        }
+
+        row.addView(
+            avatar,
+            LinearLayout.LayoutParams(dp(32), dp(32)).apply {
+                marginEnd = dp(8)
+                topMargin = dp(3)
+            }
+        )
+
+        row.addView(
+            card,
+            LinearLayout.LayoutParams(
+                0,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                1f
+            )
+        )
+
+        messagesContainer.addView(
+            row,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        )
+    }
+
+    // --------------------------------------------------
+    // Confirm / Cancel Group
+    // --------------------------------------------------
+
+    private fun confirmPendingGroup() {
+
+        setLoading(true)
+
+        lifecycleScope.launch {
+            try {
+
+                val response = agentRepository.confirmPendingGroup()
+                isAwaitingConfirmation = false
+
+                when (response.optString("type")) {
+
+                    "message" -> {
+                        addMessage(
+                            response.optString("reply").ifBlank {
+                                "Group created successfully."
+                            },
+                            isUser = false
+                        )
+                    }
+
+                    "error" -> {
+                        addMessage(
+                            "The group could not be created: " +
+                                    response.optString("error", "Unknown error"),
+                            isUser = false
+                        )
+                    }
+
+                    else -> {
+                        addMessage(
+                            "The group creation operation finished. " +
+                                    "Please check your groups.",
+                            isUser = false
+                        )
+                    }
+                }
+
+            } catch (error: Exception) {
+
+                isAwaitingConfirmation = false
+
+                addMessage(
+                    "An unexpected error occurred: ${error.message}. " +
+                            "Please check your groups before retrying.",
+                    isUser = false
+                )
+
+            } finally {
+                setLoading(false)
+            }
+        }
+    }
+
+    private fun cancelPendingGroup() {
+
+        setLoading(true)
+
+        lifecycleScope.launch {
+            try {
+
+                val response = agentRepository.cancelPendingGroup()
+                isAwaitingConfirmation = false
+
+                if (response.optString("type") == "message") {
+
+                    addMessage(
+                        response.optString("reply").ifBlank {
+                            "Group creation cancelled. Nothing was saved."
+                        },
+                        isUser = false
+                    )
+
+                } else {
+
+                    addMessage(
+                        "Group creation cancelled. Nothing was saved.",
+                        isUser = false
+                    )
+                }
+
+            } catch (error: Exception) {
+
+                addMessage(
+                    "Could not cancel group creation: ${error.message}",
+                    isUser = false
+                )
+
+            } finally {
+                isAwaitingConfirmation = false
+                setLoading(false)
+            }
+        }
+    }
+
+    // --------------------------------------------------
+    // Confirm / Cancel Expense
+    // --------------------------------------------------
+
+    private fun confirmPendingExpense() {
+
+        setLoading(true)
+
+        lifecycleScope.launch {
+            try {
+
+                val response = agentRepository.confirmPendingExpense()
+                isAwaitingConfirmation = false
+
+                when (response.optString("type")) {
+
+                    "message" -> {
+                        addMessage(
+                            response.optString("reply"),
+                            isUser = false
+                        )
+                    }
+
+                    "error" -> {
+                        addMessage(
+                            "The expense could not be saved: " +
+                                    response.optString(
+                                        "error",
+                                        "Unknown error"
+                                    ),
+                            isUser = false
+                        )
+                    }
+
+                    else -> {
+                        addMessage(
+                            "The expense operation finished. " +
+                                    "Please check your transactions.",
+                            isUser = false
+                        )
+                    }
+                }
+
+            } catch (error: Exception) {
+
+                isAwaitingConfirmation = false
+
+                addMessage(
+                    "An unexpected error occurred: ${error.message}. " +
+                            "Please check your transactions before retrying.",
+                    isUser = false
+                )
+
+            } finally {
+                setLoading(false)
+            }
+        }
+    }
+
+    private fun cancelPendingExpense() {
+
+        setLoading(true)
+
+        lifecycleScope.launch {
+            try {
+
+                val response = agentRepository.cancelPendingExpense()
+                isAwaitingConfirmation = false
+
+                if (response.optString("type") == "message") {
+
+                    addMessage(
+                        response.optString("reply"),
+                        isUser = false
+                    )
+
+                } else {
+
+                    addMessage(
+                        "Expense cancelled. Nothing was saved.",
+                        isUser = false
+                    )
+                }
+
+            } catch (error: Exception) {
+
+                addMessage(
+                    "Could not cancel the expense: ${error.message}",
+                    isUser = false
+                )
+
+            } finally {
+                isAwaitingConfirmation = false
+                setLoading(false)
+            }
+        }
+    }
+
+    // --------------------------------------------------
+    // Loading State
+    // --------------------------------------------------
+
+    private fun setLoading(loading: Boolean) {
+
+        isSending = loading
+
+        btnSend.isEnabled = !loading && !isAwaitingConfirmation
+        btnSend.alpha = if (loading) 0.55f else 1f
+
+        btnClearChat.isEnabled = !loading && !isAwaitingConfirmation
+        btnClearChat.alpha =
+            if (loading || isAwaitingConfirmation) 0.55f else 1f
+
+        tvTyping.visibility =
+            if (loading) View.VISIBLE else View.GONE
+
+        etMessage.isEnabled = !loading && !isAwaitingConfirmation
+
+        scrollToBottom()
+    }
+
+    // --------------------------------------------------
+    // Add Message
+    // --------------------------------------------------
+
     private fun addMessage(message: String, isUser: Boolean) {
 
         val row = LinearLayout(this).apply {
@@ -326,6 +895,7 @@ class AiAssistantActivity : AppCompatActivity() {
         }
 
         if (!isUser) {
+
             val avatar = TextView(this).apply {
                 text = "✦"
                 textSize = 17f
@@ -351,13 +921,16 @@ class AiAssistantActivity : AppCompatActivity() {
         }
 
         val contentParams = if (isUser) {
+
             LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
                 marginStart = dp(48)
             }
+
         } else {
+
             LinearLayout.LayoutParams(
                 0,
                 LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -386,9 +959,15 @@ class AiAssistantActivity : AppCompatActivity() {
     ): View {
 
         return TextView(this).apply {
+
             text = if (isUser) message else formatMessage(message)
+
             textSize = 14f
-            setTextColor(if (isUser) Color.WHITE else textColor)
+
+            setTextColor(
+                if (isUser) Color.WHITE else textColor
+            )
+
             setPadding(dp(15), dp(12), dp(15), dp(12))
 
             background = roundedDrawable(
@@ -397,7 +976,9 @@ class AiAssistantActivity : AppCompatActivity() {
             )
 
             elevation = if (isUser) 0f else dp(2).toFloat()
-            maxWidth = (resources.displayMetrics.widthPixels * 0.78f).toInt()
+
+            maxWidth =
+                (resources.displayMetrics.widthPixels * 0.78f).toInt()
 
             setLineSpacing(dp(4).toFloat(), 1.04f)
             includeFontPadding = true
@@ -405,7 +986,10 @@ class AiAssistantActivity : AppCompatActivity() {
         }
     }
 
-    // Build an assistant message, converting transaction lists to cards.
+    // --------------------------------------------------
+    // Assistant Content
+    // --------------------------------------------------
+
     private fun createAssistantContent(message: String): View {
 
         val transactionResult = parseTransactions(message)
@@ -420,6 +1004,10 @@ class AiAssistantActivity : AppCompatActivity() {
 
         return createTextBubble(message, false)
     }
+
+    // --------------------------------------------------
+    // Parse Transactions
+    // --------------------------------------------------
 
     private fun parseTransactions(
         message: String
@@ -437,12 +1025,15 @@ class AiAssistantActivity : AppCompatActivity() {
 
         val transactions = mutableListOf<TransactionCardData>()
 
-        val prefix = message.substring(0, matches.first().range.first).trim()
+        val prefix =
+            message.substring(0, matches.first().range.first).trim()
+
         var suffix = ""
 
         for (index in matches.indices) {
 
             val start = matches[index].range.last + 1
+
             val end = if (index < matches.lastIndex) {
                 matches[index + 1].range.first
             } else {
@@ -466,10 +1057,12 @@ class AiAssistantActivity : AppCompatActivity() {
             val date = extractField(block, "Date")
             val paidBy = extractField(block, "Paid by")
 
-            if (title.isNotBlank() &&
+            if (
+                title.isNotBlank() &&
                 category.isNotBlank() &&
                 amount.isNotBlank()
             ) {
+
                 transactions.add(
                     TransactionCardData(
                         title = title,
@@ -482,6 +1075,7 @@ class AiAssistantActivity : AppCompatActivity() {
             }
 
             if (index == matches.lastIndex) {
+
                 val remainingLines = lines.drop(1).filterNot {
                     it.startsWith("- Category:", true) ||
                             it.startsWith("- Amount:", true) ||
@@ -516,6 +1110,10 @@ class AiAssistantActivity : AppCompatActivity() {
             .orEmpty()
     }
 
+    // --------------------------------------------------
+    // Transaction Message
+    // --------------------------------------------------
+
     private fun createTransactionMessage(
         introduction: String,
         transactions: List<TransactionCardData>,
@@ -530,6 +1128,7 @@ class AiAssistantActivity : AppCompatActivity() {
         }
 
         if (introduction.isNotBlank()) {
+
             container.addView(
                 TextView(this).apply {
                     text = formatMessage(introduction)
@@ -548,7 +1147,9 @@ class AiAssistantActivity : AppCompatActivity() {
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
-                topMargin = dp(if (index == 0 && introduction.isBlank()) 0 else 10)
+                topMargin = dp(
+                    if (index == 0 && introduction.isBlank()) 0 else 10
+                )
             }
 
             container.addView(card, params)
@@ -570,6 +1171,10 @@ class AiAssistantActivity : AppCompatActivity() {
         return container
     }
 
+    // --------------------------------------------------
+    // Transaction Card
+    // --------------------------------------------------
+
     private fun createTransactionCard(
         transaction: TransactionCardData
     ): View {
@@ -578,6 +1183,7 @@ class AiAssistantActivity : AppCompatActivity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(10), dp(10), dp(10), dp(10))
+
             background = roundedDrawable(
                 Color.rgb(247, 250, 248),
                 15
@@ -589,6 +1195,7 @@ class AiAssistantActivity : AppCompatActivity() {
             textSize = 19f
             gravity = Gravity.CENTER
             setTextColor(green)
+
             background = roundedDrawable(
                 Color.rgb(224, 241, 231),
                 50
@@ -626,6 +1233,7 @@ class AiAssistantActivity : AppCompatActivity() {
         )
 
         if (transaction.date.isNotBlank()) {
+
             details.addView(
                 TextView(this).apply {
                     text = "▦  ${transaction.date}"
@@ -637,6 +1245,7 @@ class AiAssistantActivity : AppCompatActivity() {
         }
 
         if (transaction.paidBy.isNotBlank()) {
+
             details.addView(
                 TextView(this).apply {
                     text = "Paid by ${transaction.paidBy}"
@@ -669,7 +1278,12 @@ class AiAssistantActivity : AppCompatActivity() {
         return card
     }
 
+    // --------------------------------------------------
+    // Category Icon
+    // --------------------------------------------------
+
     private fun categoryIcon(category: String): String {
+
         return when {
             category.contains("transport", true) -> "🚗"
             category.contains("food", true) -> "🍴"
@@ -682,6 +1296,10 @@ class AiAssistantActivity : AppCompatActivity() {
             else -> "◈"
         }
     }
+
+    // --------------------------------------------------
+    // Format Message
+    // --------------------------------------------------
 
     private fun formatMessage(message: String): CharSequence {
 
@@ -715,8 +1333,13 @@ class AiAssistantActivity : AppCompatActivity() {
         }
 
         result.append(formatted.substring(lastIndex))
+
         return result
     }
+
+    // --------------------------------------------------
+    // UI Helpers
+    // --------------------------------------------------
 
     private fun roundedDrawable(
         color: Int,
@@ -730,6 +1353,7 @@ class AiAssistantActivity : AppCompatActivity() {
     }
 
     private fun scrollToBottom() {
+
         chatScroll.post {
             chatScroll.fullScroll(ScrollView.FOCUS_DOWN)
         }
