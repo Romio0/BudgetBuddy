@@ -72,7 +72,6 @@ class MainActivity : AppCompatActivity() {
         prefs = PrefsManager(this)
         repository = ExpenseRepository(AppDatabase.getInstance(this))
 
-        // ربط عناصر الواجهة
         tvGreeting = findViewById(R.id.tvGreeting)
         tvCurrentDate = findViewById(R.id.tvCurrentDate)
         tvProfileAvatar = findViewById(R.id.tvProfileAvatar)
@@ -102,14 +101,8 @@ class MainActivity : AppCompatActivity() {
             startActivity(Intent(this, ProfileActivity::class.java))
         }
 
-        // Group buttons
-        btnCreateGroup.setOnClickListener {
-            showCreateGroupDialog()
-        }
-
-        btnJoinGroup.setOnClickListener {
-            showJoinGroupDialog()
-        }
+        btnCreateGroup.setOnClickListener { showCreateGroupDialog() }
+        btnJoinGroup.setOnClickListener { showJoinGroupDialog() }
 
         btnSettleUp.setOnClickListener {
             startActivity(Intent(this, AllExpensesActivity::class.java))
@@ -407,11 +400,7 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    // Groups Adapter
-    inner class GroupsAdapter(
-        private val items: List<GroupUiModel>
-    ) : BaseAdapter() {
-
+    inner class GroupsAdapter(private val items: List<GroupUiModel>) : BaseAdapter() {
         override fun getCount(): Int = items.size
 
         override fun getItem(position: Int): Any = items[position]
