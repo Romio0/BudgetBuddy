@@ -1,8 +1,10 @@
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:intl/date_symbol_data_local.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'firebase_options.dart';
+import 'l10n/app_text.dart';
 import 'screens/insights_page.dart';
 import 'screens/no_user_page.dart';
 import 'screens/profile_page.dart';
@@ -16,9 +18,12 @@ Future<void> main() async {
     options: DefaultFirebaseOptions.currentPlatform,
   );
 
+  await initializeDateFormatting();
+
   final prefs = await SharedPreferences.getInstance();
   final savedDarkMode = prefs.getBool('isDarkMode') ?? false;
   final savedCurrency = prefs.getString('currency') ?? 'EGP';
+  final savedLanguage = prefs.getString(kProfileLanguageKey) ?? 'en';
   final userId = await SessionService.getUserId();
 
   runApp(
@@ -27,6 +32,7 @@ Future<void> main() async {
       userId: userId,
       initialDarkMode: savedDarkMode,
       initialCurrency: savedCurrency,
+      initialLanguage: savedLanguage,
     ),
   );
 }
@@ -36,6 +42,7 @@ class BudgetBuddyFlutterApp extends StatefulWidget {
   final String? userId;
   final bool initialDarkMode;
   final String initialCurrency;
+  final String initialLanguage;
 
   const BudgetBuddyFlutterApp({
     super.key,
@@ -43,6 +50,7 @@ class BudgetBuddyFlutterApp extends StatefulWidget {
     required this.userId,
     required this.initialDarkMode,
     required this.initialCurrency,
+    required this.initialLanguage,
   });
 
   @override
@@ -53,6 +61,7 @@ class _BudgetBuddyFlutterAppState extends State<BudgetBuddyFlutterApp> {
   late bool _isDarkMode;
   late String? _userId;
   late String _currency;
+  late String _language;
   late final FirestoreInsightsRepository _repository;
 
   @override
@@ -61,6 +70,7 @@ class _BudgetBuddyFlutterAppState extends State<BudgetBuddyFlutterApp> {
     _isDarkMode = widget.initialDarkMode;
     _userId = widget.userId;
     _currency = widget.initialCurrency;
+    _language = widget.initialLanguage;
     _repository = FirestoreInsightsRepository();
   }
 
@@ -73,6 +83,8 @@ class _BudgetBuddyFlutterAppState extends State<BudgetBuddyFlutterApp> {
     setState(() => _currency = value);
     await widget.prefs.setString('currency', value);
   }
+
+  void _updateLanguage(String value) => setState(() => _language = value);
 
   void _clearUser() => setState(() => _userId = null);
 
@@ -100,19 +112,25 @@ class _BudgetBuddyFlutterAppState extends State<BudgetBuddyFlutterApp> {
         ),
         scaffoldBackgroundColor: AppColors.bgDark,
       ),
+      builder: (context, child) => Directionality(
+        textDirection: AppText(_language).direction,
+        child: child!,
+      ),
       home: _buildHome(),
     );
   }
 
   Widget _buildHome() {
     final userId = _userId;
-    if (userId == null) return const NoUserPage();
+    final text = AppText(_language);
+    if (userId == null) return NoUserPage(text: text);
 
     return Builder(
       builder: (navContext) => InsightsPage(
         repository: _repository,
         userId: userId,
         currency: _currency,
+        text: text,
         onBack: () => SystemNavigator.pop(),
         onOpenProfile: (user) {
           Navigator.of(navContext).push(
@@ -124,8 +142,10 @@ class _BudgetBuddyFlutterAppState extends State<BudgetBuddyFlutterApp> {
                 phone: user.phone,
                 isDarkMode: _isDarkMode,
                 currency: _currency,
+                initialLanguage: _language,
                 onThemeChanged: _updateTheme,
                 onCurrencyChanged: _updateCurrency,
+                onLanguageChanged: _updateLanguage,
                 onLogout: _clearUser,
                 onDeleteAccount: _clearUser,
               ),

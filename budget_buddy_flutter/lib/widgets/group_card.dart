@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../l10n/app_text.dart';
 import '../models/expense_models.dart';
 import '../theme/app_colors.dart';
 
@@ -7,6 +8,7 @@ class GroupCard extends StatelessWidget {
   final List<ExpenseModel> expenses;
   final String userName;
   final String Function(double) formatMoney;
+  final AppText text;
 
   const GroupCard({
     super.key,
@@ -14,6 +16,7 @@ class GroupCard extends StatelessWidget {
     required this.expenses,
     required this.userName,
     required this.formatMoney,
+    required this.text,
   });
 
   bool _isUser(String name) => name.toLowerCase() == userName.toLowerCase();
@@ -25,9 +28,9 @@ class GroupCard extends StatelessWidget {
   }
 
   String _balanceLabel(double value) {
-    if (value > 0.01) return 'You are owed ${formatMoney(value)}';
-    if (value < -0.01) return 'You owe ${formatMoney(value.abs())}';
-    return 'Settled up';
+    if (value > 0.01) return '${text('You are owed')} ${formatMoney(value)}';
+    if (value < -0.01) return '${text('You owe')} ${formatMoney(value.abs())}';
+    return text('Settled up');
   }
 
   @override
@@ -75,23 +78,23 @@ class GroupCard extends StatelessWidget {
           ),
         ),
         children: [
-          _sectionTitle('Members', muted),
-          if (balances.isEmpty) _emptyText('No members yet', muted),
+          _sectionTitle(text('Members'), muted),
+          if (balances.isEmpty) _emptyText(text('No members yet'), muted),
           ...balances.entries.map(
             (entry) => _row(
-              title: _isUser(entry.key) ? '${entry.key} (You)' : entry.key,
+              title: _isUser(entry.key) ? '${entry.key} (${text('You')})' : entry.key,
               value: formatMoney(entry.value),
               titleColor: primary,
               valueColor: _balanceColor(entry.value, muted),
             ),
           ),
           const SizedBox(height: 10),
-          _sectionTitle('Expenses', muted),
-          if (sorted.isEmpty) _emptyText('No expenses yet', muted),
+          _sectionTitle(text('Expenses'), muted),
+          if (sorted.isEmpty) _emptyText(text('No expenses yet'), muted),
           ...sorted.map(
             (expense) => _row(
               title: expense.title,
-              subtitle: 'Paid by ${expense.paidBy}  •  ${expense.rawDate}',
+              subtitle: '${text('Paid by')} ${expense.paidBy}  •  ${text.digits(expense.rawDate)}',
               value: formatMoney(expense.amount),
               titleColor: primary,
               valueColor: primary,

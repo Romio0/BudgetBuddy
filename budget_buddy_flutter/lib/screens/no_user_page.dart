@@ -1,29 +1,32 @@
 import 'package:flutter/material.dart';
+import '../l10n/app_text.dart';
 import '../theme/app_colors.dart';
 
 class NoUserPage extends StatelessWidget {
-  const NoUserPage({super.key});
+  final AppText text;
+
+  const NoUserPage({super.key, required this.text});
 
   @override
   Widget build(BuildContext context) {
-    return const Scaffold(
+    return Scaffold(
       body: SafeArea(
         child: Center(
           child: Padding(
-            padding: EdgeInsets.all(32),
+            padding: const EdgeInsets.all(32),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(Icons.lock_outline_rounded,
+                const Icon(Icons.lock_outline_rounded,
                     size: 56, color: AppColors.primary),
-                SizedBox(height: 16),
+                const SizedBox(height: 16),
                 Text(
-                  'No user signed in',
-                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+                  text('No user signed in'),
+                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
                 ),
-                SizedBox(height: 8),
+                const SizedBox(height: 8),
                 Text(
-                  'Log in to BudgetBuddy and open Insights from there.',
+                  text('Log in to BudgetBuddy and open Insights from there.'),
                   textAlign: TextAlign.center,
                 ),
               ],

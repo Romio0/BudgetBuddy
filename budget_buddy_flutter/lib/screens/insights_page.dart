@@ -1,6 +1,6 @@
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
+import '../l10n/app_text.dart';
 import '../models/expense_models.dart';
 import '../services/fire_repository.dart';
 import '../theme/app_colors.dart';
@@ -19,6 +19,7 @@ class InsightsPage extends StatefulWidget {
   final FirestoreInsightsRepository repository;
   final String userId;
   final String currency;
+  final AppText text;
   final String? initialGroupCode;
   final ValueChanged<UserModel> onOpenProfile;
   final VoidCallback? onBack;
@@ -28,6 +29,7 @@ class InsightsPage extends StatefulWidget {
     required this.repository,
     required this.userId,
     required this.currency,
+    required this.text,
     required this.onOpenProfile,
     this.initialGroupCode,
     this.onBack,
@@ -38,10 +40,9 @@ class InsightsPage extends StatefulWidget {
 }
 
 class _InsightsPageState extends State<InsightsPage> {
-  final NumberFormat _amountFormat = NumberFormat('#,##0.##');
-
   bool _isLoading = true;
   String? _error;
+  String _errorDetails = '';
 
   UserModel? _user;
   List<GroupModel> _groups = [];
@@ -73,6 +74,7 @@ class _InsightsPageState extends State<InsightsPage> {
         if (!mounted) return;
         setState(() {
           _error = 'This account was not found.';
+          _errorDetails = '';
           _isLoading = false;
         });
         return;
@@ -100,7 +102,8 @@ class _InsightsPageState extends State<InsightsPage> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _error = 'Failed to load Firestore data:\n$e';
+        _error = 'Failed to load your data.';
+        _errorDetails = '\n$e';
         _isLoading = false;
       });
     }
@@ -162,30 +165,30 @@ class _InsightsPageState extends State<InsightsPage> {
   String get _dateLabel {
     switch (_dateMode) {
       case DateFilterMode.all:
-        return 'All Time';
+        return widget.text('All Time');
       case DateFilterMode.month:
-        return DateFormat('MMMM, yyyy').format(_selectedDate);
+        return widget.text.date('MMMM, yyyy', _selectedDate);
       case DateFilterMode.day:
-        return DateFormat('dd MMMM, yyyy').format(_selectedDate);
+        return widget.text.date('dd MMMM, yyyy', _selectedDate);
     }
   }
 
   String get _greeting {
     final hour = DateTime.now().hour;
-    if (hour < 12) return 'Good Morning';
-    if (hour < 18) return 'Good Afternoon';
-    return 'Good Evening';
+    if (hour < 12) return widget.text('Good Morning');
+    if (hour < 18) return widget.text('Good Afternoon');
+    return widget.text('Good Evening');
   }
 
   String _formatMoney(double value) =>
-      '${_amountFormat.format(value)} ${widget.currency}';
+      widget.text.money(value, widget.currency);
 
   String _groupLabel(String code) {
-    if (code == 'all') return 'All Groups';
+    if (code == 'all') return widget.text('All Groups');
     for (final g in _groups) {
       if (g.groupCode == code) return g.groupName;
     }
-    return 'For This Group';
+    return widget.text('For This Group');
   }
 
   @override
@@ -198,9 +201,10 @@ class _InsightsPageState extends State<InsightsPage> {
     final textSecondary =
     isDark ? AppColors.textMutedDark : AppColors.textMuted;
 
+    final text = widget.text;
     final user = _user;
     final userName =
-        user == null || user.fullName.isEmpty ? 'User' : user.fullName;
+        user == null || user.fullName.isEmpty ? text('User') : user.fullName;
     final visibleGroups = _groups
         .where((g) =>
             _selectedGroupCode == 'all' || g.groupCode == _selectedGroupCode)
@@ -237,7 +241,7 @@ class _InsightsPageState extends State<InsightsPage> {
                           size: 20, color: textPrimary),
                     ),
                     IconButton(
-                      tooltip: 'Profile & Settings',
+                      tooltip: text('Profile & Settings'),
                       onPressed:
                           user == null ? null : () => widget.onOpenProfile(user),
                       icon: Icon(Icons.settings_outlined,
@@ -269,7 +273,9 @@ class _InsightsPageState extends State<InsightsPage> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              '$_greeting, $userName',
+                              text.isArabic
+                                  ? '$_greeting، $userName'
+                                  : '$_greeting, $userName',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
@@ -280,7 +286,10 @@ class _InsightsPageState extends State<InsightsPage> {
                             ),
                             const SizedBox(height: 2),
                             Text(
-                              DateFormat('MMMM d, yyyy').format(DateTime.now()),
+                              text.date(
+                                text.isArabic ? 'd MMMM yyyy' : 'MMMM d, yyyy',
+                                DateTime.now(),
+                              ),
                               style: TextStyle(
                                 fontSize: 13,
                                 color: textSecondary,
@@ -298,9 +307,9 @@ class _InsightsPageState extends State<InsightsPage> {
                 // Tab indicator
                 Column(
                   children: [
-                    const Text(
-                      'Insights',
-                      style: TextStyle(
+                    Text(
+                      text('Insights'),
+                      style: const TextStyle(
                         fontSize: 14,
                         fontWeight: FontWeight.w700,
                         color: AppColors.primary,
@@ -343,18 +352,18 @@ class _InsightsPageState extends State<InsightsPage> {
                           ),
                           icon: Icon(Icons.keyboard_arrow_down_rounded,
                               size: 18, color: textSecondary),
-                          items: const [
+                          items: [
                             DropdownMenuItem(
                               value: DateFilterMode.all,
-                              child: Text('All'),
+                              child: Text(text('All')),
                             ),
                             DropdownMenuItem(
                               value: DateFilterMode.month,
-                              child: Text('Month'),
+                              child: Text(text('Month')),
                             ),
                             DropdownMenuItem(
                               value: DateFilterMode.day,
-                              child: Text('Day'),
+                              child: Text(text('Day')),
                             ),
                           ],
                           onChanged: (mode) {
@@ -431,7 +440,8 @@ class _InsightsPageState extends State<InsightsPage> {
                   )
                 else if (_error != null)
                   _ErrorCard(
-                    message: _error!,
+                    message: '${text(_error!)}$_errorDetails',
+                    retryLabel: text('Retry'),
                     onRetry: _loadData,
                     surfaceColor: surfaceColor,
                     borderColor: borderColor,
@@ -466,7 +476,7 @@ class _InsightsPageState extends State<InsightsPage> {
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     Text(
-                                      'Total Expenses',
+                                      text('Total Expenses'),
                                       style: TextStyle(
                                         fontSize: 12,
                                         color: textSecondary,
@@ -511,9 +521,9 @@ class _InsightsPageState extends State<InsightsPage> {
                                       color: textSecondary,
                                     ),
                                     items: [
-                                      const DropdownMenuItem(
+                                      DropdownMenuItem(
                                         value: 'all',
-                                        child: Text('All Groups'),
+                                        child: Text(text('All Groups')),
                                       ),
                                       ..._groups.map(
                                             (g) => DropdownMenuItem(
@@ -544,7 +554,7 @@ class _InsightsPageState extends State<InsightsPage> {
                                       size: 48, color: textSecondary),
                                   const SizedBox(height: 10),
                                   Text(
-                                    'No expenses for ${_groupLabel(_selectedGroupCode)}',
+                                    '${text('No expenses for')} ${_groupLabel(_selectedGroupCode)}',
                                     style: TextStyle(
                                       fontSize: 14,
                                       fontWeight: FontWeight.w600,
@@ -553,7 +563,8 @@ class _InsightsPageState extends State<InsightsPage> {
                                   ),
                                   const SizedBox(height: 4),
                                   Text(
-                                    'Add an expense in BudgetBuddy or switch the filter above.',
+                                    text(
+                                        'Add an expense in BudgetBuddy or switch the filter above.'),
                                     textAlign: TextAlign.center,
                                     style: TextStyle(
                                       fontSize: 12,
@@ -611,7 +622,7 @@ class _InsightsPageState extends State<InsightsPage> {
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
                                       Text(
-                                        activeSummary?.style.label ?? 'All',
+                                        text(activeSummary?.style.label ?? 'All'),
                                         style: TextStyle(
                                           fontSize: 12,
                                           color: textSecondary,
@@ -656,7 +667,7 @@ class _InsightsPageState extends State<InsightsPage> {
                                           const SizedBox(width: 8),
                                           Expanded(
                                             child: Text(
-                                              item.style.label,
+                                              text(item.style.label),
                                               maxLines: 1,
                                               overflow: TextOverflow.ellipsis,
                                               style: TextStyle(
@@ -713,7 +724,7 @@ class _InsightsPageState extends State<InsightsPage> {
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(
-                                    item.style.label,
+                                    text(item.style.label),
                                     style: TextStyle(
                                       fontSize: 14,
                                       fontWeight: FontWeight.w600,
@@ -721,7 +732,7 @@ class _InsightsPageState extends State<InsightsPage> {
                                     ),
                                   ),
                                   Text(
-                                    '${pct.toStringAsFixed(1)}% of total',
+                                    '${text.digits(pct.toStringAsFixed(1))}% ${text('of total')}',
                                     style: TextStyle(
                                       fontSize: 11,
                                       color: textSecondary,
@@ -745,7 +756,7 @@ class _InsightsPageState extends State<InsightsPage> {
 
                     const SizedBox(height: 14),
                     Text(
-                      'Your Groups',
+                      text('Your Groups'),
                       style: TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.w700,
@@ -755,7 +766,7 @@ class _InsightsPageState extends State<InsightsPage> {
                     const SizedBox(height: 10),
                     if (visibleGroups.isEmpty)
                       Text(
-                        'You are not in any group yet.',
+                        text('You are not in any group yet.'),
                         style: TextStyle(fontSize: 13, color: textSecondary),
                       ),
                     ...visibleGroups.map(
@@ -767,6 +778,7 @@ class _InsightsPageState extends State<InsightsPage> {
                             .toList(),
                         userName: userName,
                         formatMoney: _formatMoney,
+                        text: text,
                       ),
                     ),
                   ],
@@ -781,6 +793,7 @@ class _InsightsPageState extends State<InsightsPage> {
 
 class _ErrorCard extends StatelessWidget {
   final String message;
+  final String retryLabel;
   final VoidCallback onRetry;
   final Color surfaceColor;
   final Color borderColor;
@@ -788,6 +801,7 @@ class _ErrorCard extends StatelessWidget {
 
   const _ErrorCard({
     required this.message,
+    required this.retryLabel,
     required this.onRetry,
     required this.surfaceColor,
     required this.borderColor,
@@ -820,7 +834,7 @@ class _ErrorCard extends StatelessWidget {
               foregroundColor: Colors.white,
             ),
             onPressed: onRetry,
-            child: const Text('Retry'),
+            child: Text(retryLabel),
           ),
         ],
       ),
