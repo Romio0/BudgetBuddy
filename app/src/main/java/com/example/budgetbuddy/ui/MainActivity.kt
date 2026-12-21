@@ -1,6 +1,7 @@
 
 package com.example.budgetbuddy.ui
 
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
@@ -86,6 +87,7 @@ class MainActivity : AppCompatActivity() {
 
         val navAddExpense = findViewById<LinearLayout>(R.id.navAddExpense)
         val navActivity = findViewById<LinearLayout>(R.id.navActivity)
+        val navInsights = findViewById<LinearLayout>(R.id.navInsights)
 
         // AI Floating Button
         val fabAiAssistant = findViewById<TextView>(R.id.fabAiAssistant)
@@ -107,6 +109,8 @@ class MainActivity : AppCompatActivity() {
         navActivity.setOnClickListener {
             startActivity(Intent(this, AllExpensesActivity::class.java))
         }
+
+        navInsights.setOnClickListener { openInsights() }
 
         // AI Assistant Floating Button
         fabAiAssistant.setOnClickListener {
@@ -132,6 +136,26 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         setupHeaderInfo()
         loadDashboardData()
+    }
+
+    private fun openInsights() {
+        val intent = Intent().apply {
+            setClassName(
+                "com.example.budget_buddy_flutter",
+                "com.example.budget_buddy_flutter.MainActivity"
+            )
+            putExtra("user_id", prefs.getUserId())
+        }
+
+        try {
+            startActivity(intent)
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(
+                this,
+                "BudgetBuddy Insights is not installed",
+                Toast.LENGTH_LONG
+            ).show()
+        }
     }
 
     private fun setupHeaderInfo() {

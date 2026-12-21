@@ -11,7 +11,8 @@ import java.util.Date
 import java.util.Locale
 
 class AgentToolExecutor(
-    private val repository: ExpenseRepository
+    private val repository: ExpenseRepository,
+    private val userId: String
 ) {
 
     suspend fun execute(
@@ -476,6 +477,7 @@ class AgentToolExecutor(
             groupName = groupName,
             members = uniqueMembers
         )
+        repository.linkGroupToUser(userId, group.groupCode)
 
         return JSONObject()
             .put("success", true)
