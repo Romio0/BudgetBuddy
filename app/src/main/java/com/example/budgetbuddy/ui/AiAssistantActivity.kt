@@ -26,6 +26,7 @@ import com.example.budgetbuddy.ai.AgentRepository
 import com.example.budgetbuddy.ai.AgentToolExecutor
 import com.example.budgetbuddy.data.AppDatabase
 import com.example.budgetbuddy.data.ExpenseRepository
+import com.example.budgetbuddy.utils.PrefsManager
 import kotlinx.coroutines.launch
 
 private data class TransactionCardData(
@@ -78,7 +79,10 @@ class AiAssistantActivity : AppCompatActivity() {
 
         val database = AppDatabase.getInstance(this)
         val expenseRepository = ExpenseRepository(database)
-        val toolExecutor = AgentToolExecutor(expenseRepository)
+        val toolExecutor = AgentToolExecutor(
+            expenseRepository,
+            PrefsManager(this).getUserId()
+        )
 
         agentRepository = AgentRepository(
             AgentApi(),

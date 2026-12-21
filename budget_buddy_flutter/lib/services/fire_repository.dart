@@ -8,31 +8,50 @@ class FirestoreInsightsRepository {
   FirestoreInsightsRepository({FirebaseFirestore? firestore})
       : _firestore = firestore ?? FirebaseFirestore.instance;
 
+  late final _usersRef = _firestore.collection('users');
   late final _groupsRef = _firestore.collection('groups');
 
+  Future<UserModel?> fetchUser(String userId) async {
+    final doc = await _usersRef.doc(userId).get();
+    final data = doc.data();
+    if (data == null) return null;
 
-  Future<List<GroupModel>> fetchGroups({List<String>? groupCodes}) async {
-    final snapshot = await _groupsRef.get();
-    final filterCodes = groupCodes
-        ?.map((c) => c.trim().toUpperCase())
-        .where((c) => c.isNotEmpty)
-        .toSet();
+    final codes = data['groupCodes'] as List? ?? [];
+    return UserModel(
+      id: doc.id,
+      fullName: (data['fullName'] ?? '').toString().trim(),
+      phone: (data['phone'] ?? '').toString(),
+      groupCodes: codes
+          .map((c) => c.toString().trim().toUpperCase())
+          .where((c) => c.isNotEmpty)
+          .toSet()
+          .toList(),
+    );
+  }
 
-    final groups = snapshot.docs.map((doc) {
-      final data = doc.data();
-      final code = (data['groupCode'] ?? doc.id).toString();
-      return GroupModel(
-        id: (data['id'] ?? doc.id).toString(),
-        groupName: (data['groupName'] ?? 'Shared Group').toString(),
-        groupCode: code,
-      );
-    }).where((group) {
-      if (filterCodes == null || filterCodes.isEmpty) return true;
-      return filterCodes.contains(group.groupCode.toUpperCase());
-    }).toList();
-
+  Future<List<GroupModel>> fetchGroups(List<String> groupCodes) async {
+    final results = await Future.wait(groupCodes.map(_fetchGroup));
+    final groups = results.whereType<GroupModel>().toList();
     groups.sort((a, b) => a.groupName.compareTo(b.groupName));
     return groups;
+  }
+
+  Future<GroupModel?> _fetchGroup(String code) async {
+    final ref = _groupsRef.doc(code);
+    final doc = await ref.get();
+    final data = doc.data();
+    if (data == null) return null;
+
+    final members = await ref.collection('members').get();
+    return GroupModel(
+      id: (data['id'] ?? doc.id).toString(),
+      groupName: (data['groupName'] ?? 'Shared Group').toString(),
+      groupCode: doc.id,
+      members: members.docs
+          .map((m) => (m.data()['memberName'] ?? '').toString().trim())
+          .where((name) => name.isNotEmpty)
+          .toList(),
+    );
   }
 
   Future<List<ExpenseModel>> fetchExpensesForGroups(
@@ -54,7 +73,7 @@ class FirestoreInsightsRepository {
           title: (data['title'] ?? '').toString(),
           category: (data['category'] ?? 'Other').toString(),
           amount: (data['amount'] as num?)?.toDouble() ?? 0.0,
-          paidBy: (data['paidBy'] ?? '').toString(),
+          paidBy: (data['paidBy'] ?? '').toString().trim(),
           splitAmong: splitRaw
               .split(',')
               .map((s) => s.trim())
