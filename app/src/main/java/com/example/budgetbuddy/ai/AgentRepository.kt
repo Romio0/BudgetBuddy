@@ -27,17 +27,31 @@ class AgentRepository(
         val savedMessages = chatMessageDao.getAllMessages()
 
         if (!historyLoaded) {
-            for (message in savedMessages) {
-                if (message.contentJson.isNotBlank()) {
-                    conversationHistory.put(JSONObject(message.contentJson))
+            val contents = savedMessages
+                .filter { it.contentJson.isNotBlank() }
+                .map { JSONObject(it.contentJson) }
+
+            contents.forEachIndexed { index, content ->
+                val calls = countParts(content, "functionCall")
+                val results = countParts(content, "functionResponse")
+                val isComplete = when {
+                    calls > 0 -> calls == countParts(contents.getOrNull(index + 1), "functionResponse")
+                    results > 0 -> results == countParts(contents.getOrNull(index - 1), "functionCall")
+                    else -> true
                 }
+                if (isComplete) conversationHistory.put(content)
             }
             historyLoaded = true
         }
 
         return savedMessages.filter {
-            it.role == "user" || it.role == "model"
+            (it.role == "user" || it.role == "model") && it.displayText.isNotBlank()
         }
+    }
+
+    private fun countParts(content: JSONObject?, key: String): Int {
+        val parts = content?.optJSONArray("parts") ?: return 0
+        return (0 until parts.length()).count { parts.optJSONObject(it)?.has(key) == true }
     }
 
     suspend fun sendMessage(message: String): JSONObject {
@@ -155,6 +169,7 @@ class AgentRepository(
                         arguments
                     )
 
+                    saveFunctionCall(modelContent)
                     appendToolResult(toolName, toolResult)
 
                     response = agentApi.sendToolResult(
