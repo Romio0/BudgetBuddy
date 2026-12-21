@@ -205,18 +205,18 @@ class ExpenseRepository(private val db: AppDatabase) {
 
     suspend fun joinGroupByCode(rawCode: String): Result<SharedGroup> {
         val code = rawCode.trim().uppercase()
-        if (code.isBlank()) return Result.failure(Exception("برجاء إدخال كود الجروب"))
+        if (code.isBlank()) return Result.failure(Exception("Please enter the group code"))
 
         val groupRef = groupsCollection.document(code)
 
         val groupSnap = awaitTask(groupRef.get())
-            ?: return Result.failure(Exception("تعذر الاتصال بالسيرفر، تأكد من الإنترنت"))
+            ?: return Result.failure(Exception("Unable to connect to the server; please check your internet connection."))
 
         if (!groupSnap.exists()) {
-            return Result.failure(Exception("كود الجروب غير صحيح أو غير موجود"))
+            return Result.failure(Exception("The group code is incorrect or does not exist."))
         }
 
-        val groupId = groupSnap.getString("id") ?: return Result.failure(Exception("بيانات الجروب غير مكتملة"))
+        val groupId = groupSnap.getString("id") ?: return Result.failure(Exception("The group data is incomplete."))
         val groupName = groupSnap.getString("groupName") ?: "Shared Group"
         val groupCode = groupSnap.getString("groupCode") ?: code
         val sharedGroup = SharedGroup(id = groupId, groupName = groupName, groupCode = groupCode)

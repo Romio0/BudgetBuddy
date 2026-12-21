@@ -92,15 +92,6 @@ class MainActivity : AppCompatActivity() {
 
         setupHeaderInfo()
 
-        // Profile navigation
-        tvProfileAvatar.setOnClickListener {
-            startActivity(Intent(this, ProfileActivity::class.java))
-        }
-
-        tvGreeting.setOnClickListener {
-            startActivity(Intent(this, ProfileActivity::class.java))
-        }
-
         btnCreateGroup.setOnClickListener { showCreateGroupDialog() }
         btnJoinGroup.setOnClickListener { showJoinGroupDialog() }
 
