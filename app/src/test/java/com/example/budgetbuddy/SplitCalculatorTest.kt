@@ -55,4 +55,27 @@ class SplitCalculatorTest {
 
         assertEquals(listOf("Alice", "Bob"), result)
     }
+
+    @Test
+    fun testUserBalance() {
+        val expenses = listOf(
+            expense(90.0, "Alice", "Alice, Bob, Charlie"),
+            expense(40.0, "Bob", "Alice, Bob")
+        )
+
+        assertEquals(40.0, SplitCalculator.calculateUserBalance("Alice", expenses), 0.01)
+        assertEquals(-10.0, SplitCalculator.calculateUserBalance("Bob", expenses), 0.01)
+        assertEquals(0.0, SplitCalculator.calculateUserBalance("Dina", expenses), 0.01)
+        assertEquals(0.0, SplitCalculator.calculateUserBalance("", expenses), 0.01)
+    }
+
+    private fun expense(amount: Double, paidBy: String, splitAmong: String) = ExpenseItem(
+        groupId = "g1",
+        title = "Dinner",
+        category = "Food",
+        amount = amount,
+        paidBy = paidBy,
+        splitAmong = splitAmong,
+        date = "1/4/2026"
+    )
 }

@@ -24,10 +24,10 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.lifecycleScope
 import com.example.budgetbuddy.R
 import com.example.budgetbuddy.data.AppDatabase
-import com.example.budgetbuddy.data.ExpenseItem
 import com.example.budgetbuddy.data.ExpenseRepository
 import com.example.budgetbuddy.data.SharedGroup
 import com.example.budgetbuddy.utils.PrefsManager
+import com.example.budgetbuddy.utils.SplitCalculator
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -203,7 +203,7 @@ class MainActivity : AppCompatActivity() {
                     it.groupId == group.id
                 }
 
-                val net = calculateUserNetInGroup(
+                val net = SplitCalculator.calculateUserBalance(
                     currentUserName,
                     groupExpenses
                 )
@@ -234,46 +234,6 @@ class MainActivity : AppCompatActivity() {
                 lvGroups.adapter = GroupsAdapter(uiModels)
             }
         }
-    }
-
-    private fun calculateUserNetInGroup(
-        userName: String,
-        expenses: List<ExpenseItem>
-    ): Double {
-
-        if (userName.isBlank()) return 0.0
-
-        var net = 0.0
-
-        for (expense in expenses) {
-
-            val splitList = expense.getSplitList()
-
-            if (splitList.isEmpty()) continue
-
-            val share = expense.amount / splitList.size
-
-            val isPayer = expense.paidBy.equals(
-                userName,
-                ignoreCase = true
-            )
-
-            val isInSplit = splitList.any {
-                it.equals(userName, ignoreCase = true)
-            }
-
-            if (isPayer) {
-                net += if (isInSplit) {
-                    expense.amount - share
-                } else {
-                    expense.amount
-                }
-            } else if (isInSplit) {
-                net -= share
-            }
-        }
-
-        return net
     }
 
     private fun showCreateGroupDialog() {
