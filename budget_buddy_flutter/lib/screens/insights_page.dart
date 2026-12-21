@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 import '../models/expense_models.dart';
 import '../services/fire_repository.dart';
 import '../theme/app_colors.dart';
+import '../widgets/group_card.dart';
 
 enum DateFilterMode { all, month, day }
 
@@ -16,16 +17,16 @@ class _CategorySummary {
 
 class InsightsPage extends StatefulWidget {
   final FirestoreInsightsRepository repository;
-  final String userName;
+  final String userId;
   final String currency;
   final String? initialGroupCode;
-  final VoidCallback onOpenProfile;
+  final ValueChanged<UserModel> onOpenProfile;
   final VoidCallback? onBack;
 
   const InsightsPage({
     super.key,
     required this.repository,
-    required this.userName,
+    required this.userId,
     required this.currency,
     required this.onOpenProfile,
     this.initialGroupCode,
@@ -42,6 +43,7 @@ class _InsightsPageState extends State<InsightsPage> {
   bool _isLoading = true;
   String? _error;
 
+  UserModel? _user;
   List<GroupModel> _groups = [];
   List<ExpenseModel> _expenses = [];
 
@@ -66,7 +68,18 @@ class _InsightsPageState extends State<InsightsPage> {
     });
 
     try {
-      final loadedGroups = await widget.repository.fetchGroups();
+      final user = await widget.repository.fetchUser(widget.userId);
+      if (user == null) {
+        if (!mounted) return;
+        setState(() {
+          _error = 'This account was not found.';
+          _isLoading = false;
+        });
+        return;
+      }
+
+      final loadedGroups =
+          await widget.repository.fetchGroups(user.groupCodes);
       final loadedExpenses =
       await widget.repository.fetchExpensesForGroups(loadedGroups);
 
@@ -78,6 +91,7 @@ class _InsightsPageState extends State<InsightsPage> {
       }
 
       setState(() {
+        _user = user;
         _groups = loadedGroups;
         _expenses = loadedExpenses;
         _touchedIndex = -1;
@@ -184,6 +198,14 @@ class _InsightsPageState extends State<InsightsPage> {
     final textSecondary =
     isDark ? AppColors.textMutedDark : AppColors.textMuted;
 
+    final user = _user;
+    final userName =
+        user == null || user.fullName.isEmpty ? 'User' : user.fullName;
+    final visibleGroups = _groups
+        .where((g) =>
+            _selectedGroupCode == 'all' || g.groupCode == _selectedGroupCode)
+        .toList();
+
     final filtered = _filteredExpenses;
     final summaries = _buildCategorySummaries(filtered);
     final total = summaries.fold<double>(0, (sum, item) => sum + item.amount);
@@ -216,7 +238,8 @@ class _InsightsPageState extends State<InsightsPage> {
                     ),
                     IconButton(
                       tooltip: 'Profile & Settings',
-                      onPressed: widget.onOpenProfile,
+                      onPressed:
+                          user == null ? null : () => widget.onOpenProfile(user),
                       icon: Icon(Icons.settings_outlined,
                           size: 24, color: textPrimary),
                     ),
@@ -232,9 +255,7 @@ class _InsightsPageState extends State<InsightsPage> {
                         radius: 26,
                         backgroundColor: AppColors.primary,
                         child: Text(
-                          widget.userName.isNotEmpty
-                              ? widget.userName[0].toUpperCase()
-                              : 'U',
+                          userName.characters.first.toUpperCase(),
                           style: const TextStyle(
                             color: Colors.white,
                             fontSize: 20,
@@ -248,7 +269,7 @@ class _InsightsPageState extends State<InsightsPage> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              '$_greeting, ${widget.userName}',
+                              '$_greeting, $userName',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
@@ -721,6 +742,33 @@ class _InsightsPageState extends State<InsightsPage> {
                         ),
                       );
                     }),
+
+                    const SizedBox(height: 14),
+                    Text(
+                      'Your Groups',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                        color: textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    if (visibleGroups.isEmpty)
+                      Text(
+                        'You are not in any group yet.',
+                        style: TextStyle(fontSize: 13, color: textSecondary),
+                      ),
+                    ...visibleGroups.map(
+                      (group) => GroupCard(
+                        key: ValueKey(group.groupCode),
+                        group: group,
+                        expenses: _expenses
+                            .where((e) => e.groupCode == group.groupCode)
+                            .toList(),
+                        userName: userName,
+                        formatMoney: _formatMoney,
+                      ),
+                    ),
                   ],
               ],
             ),

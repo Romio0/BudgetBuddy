@@ -1,15 +1,31 @@
 import 'package:flutter/material.dart';
 import '../theme/app_colors.dart';
 
+class UserModel {
+  final String id;
+  final String fullName;
+  final String phone;
+  final List<String> groupCodes;
+
+  const UserModel({
+    required this.id,
+    required this.fullName,
+    required this.phone,
+    required this.groupCodes,
+  });
+}
+
 class GroupModel {
   final String id;
   final String groupName;
   final String groupCode;
+  final List<String> members;
 
   const GroupModel({
     required this.id,
     required this.groupName,
     required this.groupCode,
+    required this.members,
   });
 }
 
@@ -37,6 +53,28 @@ class ExpenseModel {
     required this.date,
     required this.rawDate,
   });
+}
+
+Map<String, double> calculateBalances(
+    List<String> members, List<ExpenseModel> expenses) {
+  final balances = {for (final member in members) member: 0.0};
+
+  String resolve(String name) => balances.keys.firstWhere(
+        (key) => key.toLowerCase() == name.toLowerCase(),
+        orElse: () => name,
+      );
+
+  for (final expense in expenses) {
+    if (expense.splitAmong.isEmpty) continue;
+    final share = expense.amount / expense.splitAmong.length;
+    final payer = resolve(expense.paidBy);
+    balances[payer] = (balances[payer] ?? 0) + expense.amount;
+    for (final name in expense.splitAmong) {
+      final member = resolve(name);
+      balances[member] = (balances[member] ?? 0) - share;
+    }
+  }
+  return balances;
 }
 
 class CategoryStyle {

@@ -298,6 +298,7 @@ enum ProfileField { name, email, phone }
 /// الدارك مود والعملة بيتبعتوا للـ main.dart عن طريق الـ callbacks زي ما كانوا.
 class ProfileController extends ChangeNotifier {
   ProfileController({
+    required this.userId,
     required this.name,
     required this.email,
     this.phone = '',
@@ -311,6 +312,7 @@ class ProfileController extends ChangeNotifier {
     this.onDeleteAccount,
   });
 
+  final String userId;
   String name;
   String email;
   String phone;
@@ -332,6 +334,8 @@ class ProfileController extends ChangeNotifier {
   final VoidCallback? onLogout;
   final VoidCallback? onDeleteAccount;
 
+  String _userKey(String key) => '${key}_$userId';
+
   bool get isArabic => language == 'ar';
 
   Future<SharedPreferences> _p() async =>
@@ -349,9 +353,9 @@ class ProfileController extends ChangeNotifier {
 
   Future<void> load() async {
     final p = await _p();
-    name = p.getString(_Keys.name) ?? name;
-    email = p.getString(_Keys.email) ?? email;
-    phone = p.getString(_Keys.phone) ?? phone;
+    name = p.getString(_userKey(_Keys.name)) ?? name;
+    email = p.getString(_userKey(_Keys.email)) ?? email;
+    phone = p.getString(_userKey(_Keys.phone)) ?? phone;
     language = p.getString(kProfileLanguageKey) ?? language;
     notifyExpenses = p.getBool(_Keys.notifExpenses) ?? true;
     notifyBudget = p.getBool(_Keys.notifBudget) ?? true;
@@ -387,15 +391,15 @@ class ProfileController extends ChangeNotifier {
     switch (field) {
       case ProfileField.name:
         name = raw.trim().replaceAll(RegExp(r'\s+'), ' ');
-        await p.setString(_Keys.name, name);
+        await p.setString(_userKey(_Keys.name), name);
         break;
       case ProfileField.email:
         email = raw.trim();
-        await p.setString(_Keys.email, email);
+        await p.setString(_userKey(_Keys.email), email);
         break;
       case ProfileField.phone:
         phone = _normalizePhone(raw);
-        await p.setString(_Keys.phone, phone);
+        await p.setString(_userKey(_Keys.phone), phone);
         break;
     }
     _notify();
@@ -421,9 +425,9 @@ class ProfileController extends ChangeNotifier {
   /// تسجيل الخروج: بيمسح بيانات البروفايل المحلية وبينادي onLogout لو اتحدد.
   Future<void> logout() async {
     final p = await _p();
-    await p.remove(_Keys.name);
-    await p.remove(_Keys.email);
-    await p.remove(_Keys.phone);
+    await p.remove(_userKey(_Keys.name));
+    await p.remove(_userKey(_Keys.email));
+    await p.remove(_userKey(_Keys.phone));
     onLogout?.call();
   }
 
@@ -432,9 +436,9 @@ class ProfileController extends ChangeNotifier {
   Future<void> deleteAccount() async {
     final p = await _p();
     for (final k in [
-      _Keys.name,
-      _Keys.email,
-      _Keys.phone,
+      _userKey(_Keys.name),
+      _userKey(_Keys.email),
+      _userKey(_Keys.phone),
       _Keys.notifExpenses,
       _Keys.notifBudget,
       _Keys.notifGroups,
@@ -451,6 +455,7 @@ class ProfileController extends ChangeNotifier {
 // ─────────────────────────────────────────────────────────────────────────────
 
 class ProfilePage extends StatefulWidget {
+  final String userId;
   final String userName;
   final String email;
   final bool isDarkMode;
@@ -468,6 +473,7 @@ class ProfilePage extends StatefulWidget {
 
   const ProfilePage({
     super.key,
+    required this.userId,
     required this.userName,
     required this.email,
     required this.isDarkMode,
@@ -493,6 +499,7 @@ class _ProfilePageState extends State<ProfilePage> {
   void initState() {
     super.initState();
     _c = ProfileController(
+      userId: widget.userId,
       name: widget.userName,
       email: widget.email,
       phone: widget.phone,
