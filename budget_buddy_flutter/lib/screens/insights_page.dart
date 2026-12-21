@@ -128,7 +128,7 @@ class _InsightsPageState extends State<InsightsPage> {
   List<_CategorySummary> _buildCategorySummaries(List<ExpenseModel> list) {
     final totals = <String, _CategorySummary>{};
     for (final expense in list) {
-      if (expense.amount <= 0) continue;
+      if (expense.amount <= 0 || expense.category == 'Settlement') continue;
       final style = resolveCategoryStyle(expense.category);
       final existing = totals[style.label];
       totals[style.label] = _CategorySummary(

@@ -24,6 +24,9 @@ import com.example.budgetbuddy.R
 import com.example.budgetbuddy.data.AppDatabase
 import com.example.budgetbuddy.data.ExpenseItem
 import com.example.budgetbuddy.data.ExpenseRepository
+import com.example.budgetbuddy.utils.Payment
+import com.example.budgetbuddy.utils.SETTLEMENT_CATEGORY
+import com.example.budgetbuddy.utils.SettlementCalculator
 import com.example.budgetbuddy.utils.PrefsManager
 import com.example.budgetbuddy.utils.SplitCalculator
 import kotlinx.coroutines.launch
@@ -41,6 +44,8 @@ class GroupDetailsActivity : AppCompatActivity() {
     private var groupId: String = ""
     private var groupCode: String = ""
     private var groupName: String = ""
+    private var payments: List<Payment> = emptyList()
+    private var openSettleUp = false
 
     private lateinit var layoutExpensesTab: LinearLayout
     private lateinit var layoutBalancesTab: LinearLayout
@@ -79,6 +84,7 @@ class GroupDetailsActivity : AppCompatActivity() {
         groupId = intent.getStringExtra("GROUP_ID") ?: ""
         groupCode = intent.getStringExtra("GROUP_CODE") ?: ""
         groupName = intent.getStringExtra("GROUP_NAME") ?: "Group"
+        openSettleUp = savedInstanceState == null && intent.getBooleanExtra("SETTLE_UP", false)
 
         val btnBack = findViewById<TextView>(R.id.btnBackGroup)
         val btnSettings = findViewById<TextView>(R.id.btnGroupSettings)
@@ -124,7 +130,7 @@ class GroupDetailsActivity : AppCompatActivity() {
         }
 
         findViewById<Button>(R.id.btnBannerSettleUp).setOnClickListener {
-            Toast.makeText(this, "All balances are up to date with cloud!", Toast.LENGTH_SHORT).show()
+            showSettleUpDialog()
         }
     }
 
@@ -190,6 +196,14 @@ class GroupDetailsActivity : AppCompatActivity() {
             }
             lvMemberBalances.adapter = MemberBalancesAdapter(balanceList)
 
+            payments = SettlementCalculator.calculatePayments(balancesMap).filter {
+                isCurrentUser(it.from) || isCurrentUser(it.to)
+            }
+            if (openSettleUp) {
+                openSettleUp = false
+                showSettleUpDialog()
+            }
+
 
             val myBalance = balanceList.firstOrNull { it.isCurrentUser }?.netBalance ?: 0.0
             val topCreditor = balanceList.filter { !it.isCurrentUser && it.netBalance > 0.01 }
@@ -209,6 +223,62 @@ class GroupDetailsActivity : AppCompatActivity() {
                     tvBannerBalanceSub.text = "No pending balances"
                 }
             }
+        }
+    }
+
+    private fun isCurrentUser(name: String) =
+        name.equals(prefs.getUserName().trim(), ignoreCase = true)
+
+    private fun showSettleUpDialog() {
+        val currentPayments = payments
+
+        if (currentPayments.isEmpty()) {
+            Toast.makeText(this, "You are settled up in this group", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        AlertDialog.Builder(this)
+            .setTitle("Settle Up")
+            .setItems(currentPayments.map { paymentLabel(it) }.toTypedArray()) { _, which ->
+                confirmPayment(currentPayments[which])
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun paymentLabel(payment: Payment): String {
+        val amount = String.format(Locale.US, "%.2f EGP", payment.amount)
+        return if (isCurrentUser(payment.from)) {
+            "You pay ${payment.to} $amount"
+        } else {
+            "${payment.from} pays you $amount"
+        }
+    }
+
+    private fun confirmPayment(payment: Payment) {
+        AlertDialog.Builder(this)
+            .setTitle("Record this payment?")
+            .setMessage("${paymentLabel(payment)}\n\nConfirm only after the money has been paid.")
+            .setPositiveButton("Confirm") { _, _ -> savePayment(payment) }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun savePayment(payment: Payment) {
+        lifecycleScope.launch {
+            repository.addExpense(
+                ExpenseItem(
+                    groupId = groupId,
+                    title = "Settlement with ${payment.to}",
+                    category = SETTLEMENT_CATEGORY,
+                    amount = payment.amount,
+                    paidBy = payment.from,
+                    splitAmong = payment.to,
+                    date = SimpleDateFormat("d/M/yyyy", Locale.ENGLISH).format(Date())
+                )
+            )
+            Toast.makeText(this@GroupDetailsActivity, "Payment recorded", Toast.LENGTH_SHORT).show()
+            loadGroupData()
         }
     }
 
@@ -306,6 +376,7 @@ class GroupDetailsActivity : AppCompatActivity() {
         private fun getCategoryEmoji(category: String, title: String): String {
             val text = "$category $title".lowercase()
             return when {
+                category == SETTLEMENT_CATEGORY -> "💸"
                 text.contains("rent") || text.contains("bill") || text.contains("water") || text.contains("home") -> "🏠"
                 text.contains("shop") -> "🛍️"
                 text.contains("transport") || text.contains("uber") || text.contains("car") -> "🚗"

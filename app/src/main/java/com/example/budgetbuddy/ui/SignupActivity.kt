@@ -1,6 +1,5 @@
 package com.example.budgetbuddy.ui
 
-import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -75,23 +74,19 @@ class SignupActivity : AppCompatActivity() {
             val name = etName.text.toString().trim()
             val password = etPassword.text.toString()
             val rawPhone = etPhone.text.toString().trim()
-            val fullPhone = if (rawPhone.startsWith("+20")) rawPhone else "+20$rawPhone"
+            val localPhone = rawPhone.replace(" ", "").removePrefix("+20").removePrefix("0")
+            val fullPhone = if (localPhone.isEmpty()) "" else "+20$localPhone"
 
             btnSignup.isEnabled = false
             btnSignup.text = "Creating Account..."
 
             lifecycleScope.launch {
                 val result = repository.registerUser(name, password, fullPhone)
-                result.onSuccess { account ->
-                    prefs.saveUserSession(account.id, account.fullName, account.phone)
+                result.onSuccess {
                     if (selectedPhotoUri.isNotEmpty()) {
                         prefs.saveProfileImage(selectedPhotoUri)
                     }
-                    Toast.makeText(this@SignupActivity, "Account created!", Toast.LENGTH_SHORT).show()
-                    val intent = Intent(this@SignupActivity, MainActivity::class.java).apply {
-                        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
-                    }
-                    startActivity(intent)
+                    Toast.makeText(this@SignupActivity, "Account created! Please log in", Toast.LENGTH_LONG).show()
                     finish()
                 }.onFailure { error ->
                     btnSignup.isEnabled = true
