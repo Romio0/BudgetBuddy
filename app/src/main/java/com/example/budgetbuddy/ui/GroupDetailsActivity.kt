@@ -25,6 +25,7 @@ import com.example.budgetbuddy.data.AppDatabase
 import com.example.budgetbuddy.data.ExpenseItem
 import com.example.budgetbuddy.data.ExpenseRepository
 import com.example.budgetbuddy.utils.PrefsManager
+import com.example.budgetbuddy.utils.SplitCalculator
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -175,19 +176,10 @@ class GroupDetailsActivity : AppCompatActivity() {
             }
 
 
-            val balancesMap = mutableMapOf<String, Double>()
-            members.forEach { balancesMap[it.memberName] = 0.0 }
-
-            for (expense in allExpenses) {
-                val splitList = expense.splitAmong.split(",").map { it.trim() }.filter { it.isNotEmpty() }
-                if (splitList.isEmpty()) continue
-                val share = expense.amount / splitList.size
-
-                balancesMap[expense.paidBy] = (balancesMap[expense.paidBy] ?: 0.0) + expense.amount
-                for (person in splitList) {
-                    balancesMap[person] = (balancesMap[person] ?: 0.0) - share
-                }
-            }
+            val balancesMap = SplitCalculator.calculateGroupBalances(
+                members.map { it.memberName },
+                allExpenses
+            )
 
             val balanceList = balancesMap.map { (name, net) ->
                 MemberBalanceUi(
