@@ -3,6 +3,7 @@ package com.example.budgetbuddy.data
 import android.util.Log
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
+import com.google.firebase.firestore.Source
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -35,7 +36,7 @@ class ExpenseRepository(private val db: AppDatabase) {
             return Result.failure(Exception("Please fill in all fields"))
         }
 
-        val existingSnap = awaitTask(usersCollection.whereEqualTo("fullName", cleanName).get())
+        val existingSnap = awaitTask(usersCollection.whereEqualTo("fullName", cleanName).get(Source.SERVER))
             ?: return Result.failure(Exception("Network error, check your internet connection"))
 
         if (!existingSnap.isEmpty) {
@@ -51,8 +52,10 @@ class ExpenseRepository(private val db: AppDatabase) {
             "groupCodes" to emptyList<String>()
         )
 
-        awaitTask(usersCollection.document(userId).set(userMap))
-            ?: return Result.failure(Exception("Failed to create account"))
+        val saved = awaitTask(
+            usersCollection.document(userId).set(userMap).continueWith { it.isSuccessful }
+        )
+        if (saved != true) return Result.failure(Exception("Failed to create account"))
 
         return Result.success(UserAccount(id = userId, fullName = cleanName, phone = cleanPhone))
     }
