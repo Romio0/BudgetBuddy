@@ -95,9 +95,7 @@ class MainActivity : AppCompatActivity() {
         btnCreateGroup.setOnClickListener { showCreateGroupDialog() }
         btnJoinGroup.setOnClickListener { showJoinGroupDialog() }
 
-        btnSettleUp.setOnClickListener {
-            startActivity(Intent(this, AllExpensesActivity::class.java))
-        }
+        btnSettleUp.setOnClickListener { showSettleUpDialog() }
 
         // Bottom navigation
         navAddExpense.setOnClickListener {
@@ -115,16 +113,7 @@ class MainActivity : AppCompatActivity() {
 
         // Group details
         lvGroups.setOnItemClickListener { _, _, position, _ ->
-
-            val selected = groupDisplayList[position].group
-
-            val intent = Intent(this, GroupDetailsActivity::class.java).apply {
-                putExtra("GROUP_ID", selected.id)
-                putExtra("GROUP_CODE", selected.groupCode)
-                putExtra("GROUP_NAME", selected.groupName)
-            }
-
-            startActivity(intent)
+            openGroup(groupDisplayList[position].group)
         }
     }
 
@@ -317,6 +306,42 @@ class MainActivity : AppCompatActivity() {
 
                     loadDashboardData()
                 }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun openGroup(group: SharedGroup, settleUp: Boolean = false) {
+        val intent = Intent(this, GroupDetailsActivity::class.java).apply {
+            putExtra("GROUP_ID", group.id)
+            putExtra("GROUP_CODE", group.groupCode)
+            putExtra("GROUP_NAME", group.groupName)
+            putExtra("SETTLE_UP", settleUp)
+        }
+        startActivity(intent)
+    }
+
+    private fun showSettleUpDialog() {
+        val unsettled = groupDisplayList.filter { abs(it.netBalance) > 0.01 }
+
+        if (unsettled.isEmpty()) {
+            Toast.makeText(this, "You are all settled up", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        val names = unsettled.map {
+            val amount = String.format(Locale.US, "%.2f", abs(it.netBalance))
+            if (it.netBalance < 0) {
+                "${it.group.groupName}: you owe $amount EGP"
+            } else {
+                "${it.group.groupName}: you are owed $amount EGP"
+            }
+        }
+
+        AlertDialog.Builder(this)
+            .setTitle("Choose a group to settle")
+            .setItems(names.toTypedArray()) { _, which ->
+                openGroup(unsettled[which].group, settleUp = true)
             }
             .setNegativeButton("Cancel", null)
             .show()

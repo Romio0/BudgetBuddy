@@ -3,6 +3,7 @@ package com.example.budgetbuddy.ai
 
 import com.example.budgetbuddy.data.ExpenseItem
 import com.example.budgetbuddy.data.ExpenseRepository
+import com.example.budgetbuddy.utils.SETTLEMENT_CATEGORY
 import org.json.JSONArray
 import org.json.JSONObject
 import java.text.SimpleDateFormat
@@ -345,7 +346,7 @@ class AgentToolExecutor(
         period: String
     ) = run {
 
-        val allExpenses = repository.getAllExpenses()
+        val allExpenses = repository.getAllExpenses().filter { it.category != SETTLEMENT_CATEGORY }
         val now = Calendar.getInstance()
 
         when (period) {
